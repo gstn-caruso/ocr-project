@@ -1,0 +1,30 @@
+Rails.application.routes.draw do
+  root "editor#show"
+  get "manifest" => "pwa#manifest", as: :pwa_manifest
+  get "service-worker" => "pwa#service_worker", as: :pwa_service_worker
+  get "offline" => "pwa#offline", as: :pwa_offline
+  get "favicon.ico", to: redirect("/icons/mesa-ocr-192.png")
+
+  namespace :api, defaults: { format: :json } do
+    get :health, to: "status#health"
+    get :options, to: "status#options"
+
+    resources :projects, only: %i[index show create], constraints: { id: /[a-f0-9]{64}/ } do
+      delete :destroy_many, on: :collection, path: ""
+      post :detect, on: :member, to: "detections#create"
+      post :queue, on: :member, to: "detections#update"
+      post :examples, on: :member, to: "examples#create"
+      post :export, on: :member, to: "exports#create"
+      get "exports/:key/download", on: :member, to: "exports#show",
+        constraints: { key: /\d{8}-\d{6}-[a-f0-9]{6}/ }
+
+      resources :pages, only: :show, constraints: { id: /[1-9]\d*/ } do
+        put :approve_all, on: :collection
+        get :image, on: :member
+        put :layout, on: :member
+        put :review, on: :member
+        put :text, on: :member
+      end
+    end
+  end
+end

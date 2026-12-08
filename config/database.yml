@@ -1,0 +1,16 @@
+default: &default
+  adapter: sqlite3
+  timeout: 5000
+  pool: <%= Integer(ENV.fetch("RAILS_MAX_THREADS", 5)) + 2 %>
+
+development:
+  <<: *default
+  database: <%= Rails.configuration.x.ocr.data_directory.join("development.sqlite3").to_s.inspect %>
+
+test:
+  <<: *default
+  database: <%= Rails.configuration.x.ocr.data_directory.join("test.sqlite3").to_s.inspect %>
+
+production:
+  <<: *default
+  database: <%= Rails.configuration.x.ocr.data_directory.join("production.sqlite3").to_s.inspect %>

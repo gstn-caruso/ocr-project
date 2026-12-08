@@ -1,13 +1,3 @@
-<!doctype html>
-<html lang="es-AR">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Mesa OCR</title>
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js"></script>
-</head>
-<body>
   <header class="masthead">
     <a href="#" class="brand" aria-label="Mesa OCR, proyectos"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
     <span class="local"><i></i> Procesamiento local</span>
@@ -20,6 +10,7 @@
         <p>Abrí un PDF o retomá un proyecto guardado.</p>
       </div>
       <div class="home-actions">
+      <button type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
         <button id="delete-all-projects" class="danger" hidden>Eliminar todos</button>
         <label class="button primary" id="open-pdf-label" for="open-pdf"><span aria-hidden="true">＋</span> Abrir PDF</label>
         <input id="open-pdf" type="file" accept="application/pdf,.pdf" class="visually-hidden">
@@ -41,7 +32,9 @@
         <button id="cancel" hidden>Cancelar</button>
         <button id="detect">Detectar página</button>
         <button id="detect-book">Detectar todo el PDF</button>
-        <button id="export-open" class="primary">Exportar .md</button>
+        <span id="export-activity" class="small muted" role="status" hidden></span>
+        <a id="latest-download" class="button" download hidden>Descargar .md</a>
+        <button id="export-open" type="button" class="primary">Exportar .md</button>
       </div>
     </header>
     <div class="workspace">
@@ -115,17 +108,21 @@
     </form>
   </dialog>
 
-  <dialog id="export-dialog">
+  <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-form">
-      <h2>Exportar Markdown</h2>
+      <h2 id="export-title">Exportar Markdown</h2>
+      <div id="approval-warning" hidden>
+        <p id="unreviewed-count"></p>
+        <p id="export-preparation" class="muted"></p>
+      </div>
       <p id="export-count" class="muted"></p>
       <label for="ocr-language">Idioma del OCR</label>
-      <select id="ocr-language"></select>
+      <select id="ocr-language" required></select>
       <fieldset id="skip-categories"><legend>Omitir categorías</legend></fieldset>
-      <label class="check"><input id="force-ocr" type="checkbox"> Volver a reconocer desde la imagen</label>
+      <label class="check"><input id="force-ocr" type="checkbox"> Hacer OCR desde la imagen</label>
       <p id="export-status" class="hint" role="status" hidden></p>
       <div class="dialog-actions">
-        <button type="button" id="export-close">Cerrar</button>
+        <button type="button" id="export-close" autofocus>Cancelar</button>
         <button type="submit" id="export-run" class="primary">Crear .md</button>
       </div>
     </form>
@@ -136,5 +133,3 @@
       <a id="download" class="button" download>Descargar .md</a>
     </section>
   </dialog>
-</body>
-</html>

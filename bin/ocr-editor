@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-export BUNDLE_PATH="$PWD/vendor/bundle"
 port="${OCR_PORT:-4567}"
 if [[ ! "$port" =~ ^[0-9]+$ ]]; then
   echo "OCR_PORT debe ser un número de puerto." >&2
@@ -14,35 +13,49 @@ if command -v setsid >/dev/null; then
   detach=(setsid --wait nohup)
 fi
 
+editor_running() {
+  local health
+  health="$(curl --noproxy '*' -fsS --max-time 1 "$address/api/health" 2>/dev/null)" &&
+    [[ "$health" == '{"app":"ocr-editor"}' ]]
+}
+
 editor_ready() {
-  local response
-  response="$(curl --noproxy '*' -fsS --max-time 1 "$address/api/health" 2>/dev/null)" &&
-    [[ "$response" == '{"app":"ocr-editor"}' ]]
+  local manifest
+  editor_running &&
+    manifest="$(curl --noproxy '*' -fsS --max-time 1 "$address/manifest" 2>/dev/null)" &&
+    [[ "$manifest" == *'"name":"Mesa OCR"'* ]]
 }
 
 open_window() {
-  local profile="$1/browser"
   if command -v google-chrome >/dev/null; then
-    "${detach[@]}" google-chrome --user-data-dir="$profile" --no-first-run --app="$address"
+    "${detach[@]}" google-chrome "$address"
   elif command -v chromium >/dev/null; then
-    "${detach[@]}" chromium --user-data-dir="$profile" --no-first-run --app="$address"
-  else
+    "${detach[@]}" chromium "$address"
+  elif command -v xdg-open >/dev/null; then
     "${detach[@]}" xdg-open "$address"
+  else
+    return 0
   fi
 }
 
+server=(bin/rails server -b 127.0.0.1 -p "$port")
 if [[ "${OCR_NO_WINDOW:-0}" == 1 ]]; then
-  exec bundle exec puma -b "tcp://127.0.0.1:$port" config.ru
+  exec "${server[@]}"
 fi
 
 data_dir="${OCR_DATA_DIR:-projects}"
 mkdir -p "$data_dir"
 data_dir="$(cd "$data_dir" && pwd)"
 if ! editor_ready; then
-  "${detach[@]}" bundle exec puma -b "tcp://127.0.0.1:$port" config.ru \
+  if editor_running; then
+    echo "La versión anterior de Mesa OCR ocupa $address. Cerrala para usar ese puerto o elegí otro con OCR_PORT." >&2
+    exit 1
+  fi
+
+  "${detach[@]}" "${server[@]}" \
     < /dev/null >"$data_dir/server.log" 2>&1 &
   server_pid=$!
-  for attempt in {1..50}; do
+  for attempt in {1..100}; do
     if editor_ready; then
       break
     fi
@@ -58,4 +71,4 @@ if ! editor_ready; then
   exit 1
 fi
 printf '%s\n' "$address"
-open_window "$data_dir" < /dev/null >"$data_dir/window.log" 2>&1
+open_window < /dev/null >"$data_dir/window.log" 2>&1

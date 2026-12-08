@@ -2,3 +2,8 @@
 /vendor/
 /models/
 /projects/
+/log/
+/tmp/
+/storage/
+/public/assets/
+/config/master.key

@@ -1,3 +1,5 @@
+require "tmpdir"
+
 module OCR
   class Markdown
     DEFAULT_IGNORED = %w[header footer number ignore].freeze
@@ -12,19 +14,27 @@ module OCR
       @settings = { "language" => language, "dpi" => DPI, "force_ocr" => force_ocr }
     end
 
-    def export
-      @project.export_lock.synchronize do
-        pages = @project.approved_pages
+    def export(confirmed_unreviewed: nil)
+      files = ProjectFiles.new(@project)
+      files.with_export_lock do
+        pages = if confirmed_unreviewed.nil?
+          @project.pages.where(approved: true).order(:number).pluck(:number)
+        else
+          prepare_document(confirmed_unreviewed)
+          (1..@project.total).to_a
+        end
         raise Error, "Aprobá al menos una página antes de exportar." if pages.empty?
 
-        name = filename(@project.summary.fetch("name"))
+        name = filename(@project.name)
         key = "#{Time.now.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
-        root = @project.export_directory
+        root = files.exports
         FileUtils.mkdir_p(root)
         Dir.mktmpdir(".export-", root) do |temporary|
           staging = File.join(temporary, "output")
           FileUtils.mkdir(staging)
-          sections = pages.map { |number| render_page(number, staging) }
+          sections = @project.with_pdf do |pdf|
+            pages.map { |number| render_page(number, staging, pdf) }
+          end
           md = sections.reject(&:empty?).join("\n\n").rstrip + "\n"
           File.write(File.join(staging, name), md)
           destination = File.join(root, key)
@@ -37,36 +47,47 @@ module OCR
 
     private
 
+    def prepare_document(confirmed_unreviewed)
+      @project.check_unreviewed_count!(confirmed_unreviewed)
+      @project.missing_layout_pages.each do |number|
+        Detection.with_lock do
+          next if @project.page_at(number).reviewable?
+
+          proposals = Detection.detect_page(@project, number)
+          @project.finish_missing_layout(number, proposals)
+        end
+      end
+      @project.approve_pending_pages(unreviewed_count: confirmed_unreviewed, reviewable_count: confirmed_unreviewed)
+    end
+
     def filename(title)
       clean = title.gsub(/[^\p{Alnum}\p{M} ._()-]/, "_").strip[0, 100]
       "#{clean.empty? ? 'Documento' : clean}.md"
     end
 
-    def render_page(number, staging)
-      page = @project.page(number)
-      raise Conflict, "La página #{number} cambió. Revisala antes de exportar." unless page.fetch("approved")
+    def render_page(number, staging, pdf)
+      page = @project.page_at(number)
+      raise Conflict, "La página #{number} cambió. Revisala antes de exportar." unless page.approved?
 
       image = nil
-      sections = page.fetch("zones").each_with_index.filter_map do |zone, index|
+      sections = page.zones.each_with_index.filter_map do |zone, index|
         kind = zone.fetch("kind")
         next if @ignored.include?(kind)
 
         if VISUAL.include?(kind)
-          image ||= @project.pdf.render(number, dpi: DPI)
+          image ||= pdf.render(number, dpi: DPI)
           visual(zone, number, index, image, staging)
         else
           text = zone["text"]
           unless zone["text_source"] == "manual" || zone["text_settings"] == @settings
-            image ||= @project.pdf.render(number, dpi: DPI)
-            text, source = @project.pdf.text(number, zone, image, language: @language,
+            image ||= pdf.render(number, dpi: DPI)
+            text, source = pdf.text(number, zone, image, language: @language,
               dpi: DPI, force_ocr: @force_ocr)
-            text = @project.cache_text(number, zone, text, source, @settings)
+            text = page.cache_text(zone, text, source, @settings)
           end
           format_text(kind, text.to_s)
         end
       end
-      return "" if sections.empty?
-
       (["<!-- Página #{number} -->"] + sections).join("\n\n")
     end
 

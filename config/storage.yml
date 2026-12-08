@@ -1,0 +1,3 @@
+local:
+  service: Disk
+  root: <%= Rails.configuration.x.ocr.data_directory.join("files", Rails.env).to_s.inspect %>
