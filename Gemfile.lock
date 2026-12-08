@@ -1,0 +1,71 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    ffi (1.17.4)
+    ffi (1.17.4-aarch64-linux-gnu)
+    ffi (1.17.4-aarch64-linux-musl)
+    ffi (1.17.4-arm-linux-gnu)
+    ffi (1.17.4-arm-linux-musl)
+    ffi (1.17.4-arm64-darwin)
+    ffi (1.17.4-x86-linux-gnu)
+    ffi (1.17.4-x86-linux-musl)
+    ffi (1.17.4-x86_64-darwin)
+    ffi (1.17.4-x86_64-linux-gnu)
+    ffi (1.17.4-x86_64-linux-musl)
+    nio4r (2.7.5)
+    onnxruntime (0.11.9)
+      ffi
+    onnxruntime (0.11.9-aarch64-linux)
+      ffi
+    onnxruntime (0.11.9-arm64-darwin)
+      ffi
+    onnxruntime (0.11.9-x86_64-darwin)
+      ffi
+    onnxruntime (0.11.9-x86_64-linux)
+      ffi
+    puma (7.2.4)
+      nio4r (~> 2.0)
+    rack (3.2.9)
+
+PLATFORMS
+  aarch64-linux
+  aarch64-linux-gnu
+  aarch64-linux-musl
+  arm-linux-gnu
+  arm-linux-musl
+  arm64-darwin
+  ruby
+  x86-linux-gnu
+  x86-linux-musl
+  x86_64-darwin
+  x86_64-linux-gnu
+  x86_64-linux-musl
+
+DEPENDENCIES
+  onnxruntime (~> 0.11.9)
+  puma (~> 7.2)
+  rack (~> 3.2)
+
+CHECKSUMS
+  ffi (1.17.4) sha256=bcd1642e06f0d16fc9e09ac6d49c3a7298b9789bcb58127302f934e437d60acf
+  ffi (1.17.4-aarch64-linux-gnu) sha256=b208f06f91ffd8f5e1193da3cae3d2ccfc27fc36fba577baf698d26d91c080df
+  ffi (1.17.4-aarch64-linux-musl) sha256=9286b7a615f2676245283aef0a0a3b475ae3aae2bb5448baace630bb77b91f39
+  ffi (1.17.4-arm-linux-gnu) sha256=d6dbddf7cb77bf955411af5f187a65b8cd378cb003c15c05697f5feee1cb1564
+  ffi (1.17.4-arm-linux-musl) sha256=9d4838ded0465bef6e2426935f6bcc93134b6616785a84ffd2a3d82bc3cf6f95
+  ffi (1.17.4-arm64-darwin) sha256=19071aaf1419251b0a46852abf960e77330a3b334d13a4ab51d58b31a937001b
+  ffi (1.17.4-x86-linux-gnu) sha256=38e150df5f4ca555e25beca4090823ae09657bceded154e3c52f8631c1ed72cf
+  ffi (1.17.4-x86-linux-musl) sha256=fbeec0fc7c795bcf86f623bb18d31ea1820f7bd580e1703a3d3740d527437809
+  ffi (1.17.4-x86_64-darwin) sha256=aa70390523cf3235096cf64962b709b4cfbd5c082a2cb2ae714eb0fe2ccda496
+  ffi (1.17.4-x86_64-linux-gnu) sha256=9d3db14c2eae074b382fa9c083fe95aec6e0a1451da249eab096c34002bc752d
+  ffi (1.17.4-x86_64-linux-musl) sha256=3fdf9888483de005f8ef8d1cf2d3b20d86626af206cbf780f6a6a12439a9c49e
+  nio4r (2.7.5) sha256=6c90168e48fb5f8e768419c93abb94ba2b892a1d0602cb06eef16d8b7df1dca1
+  onnxruntime (0.11.9) sha256=3756c1fe1cb96869465bb0f40b8208cf454c739b6f4426758c2cdf8bd8d9fb7f
+  onnxruntime (0.11.9-aarch64-linux) sha256=c43e356b90f86d821a2c009dcc8284cfc908004b5ce0fdc7b8df183f1a0aada1
+  onnxruntime (0.11.9-arm64-darwin) sha256=9b5f4dbce84b818ab1c29756e1c2b6d1b03f472b46d917f1f565fb6fc60c7dd3
+  onnxruntime (0.11.9-x86_64-darwin) sha256=c9f1b9da09bd4ae962db7b0c47d1c36490dbd28efe1c35bc58df0bc7f67a8a86
+  onnxruntime (0.11.9-x86_64-linux) sha256=f878f875c19c73309cf25c95497eb837529c1ce476a05dd26bf8bfe992b37613
+  puma (7.2.4) sha256=abba6fb5d44354bb8dd904b34eb8f4071c23fffe3a9983dc49fd601a8e680ca3
+  rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
+
+BUNDLED WITH
+  4.0.20

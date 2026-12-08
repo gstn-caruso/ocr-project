@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+export BUNDLE_PATH="$PWD/vendor/bundle"
+port="${OCR_PORT:-4567}"
+if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+  echo "OCR_PORT debe ser un número de puerto." >&2
+  exit 1
+fi
+address="http://127.0.0.1:$port"
+detach=(nohup)
+if command -v setsid >/dev/null; then
+  detach=(setsid --wait nohup)
+fi
+
+editor_ready() {
+  local response
+  response="$(curl --noproxy '*' -fsS --max-time 1 "$address/api/health" 2>/dev/null)" &&
+    [[ "$response" == '{"app":"ocr-editor"}' ]]
+}
+
+open_window() {
+  local profile="$1/browser"
+  if command -v google-chrome >/dev/null; then
+    "${detach[@]}" google-chrome --user-data-dir="$profile" --no-first-run --app="$address"
+  elif command -v chromium >/dev/null; then
+    "${detach[@]}" chromium --user-data-dir="$profile" --no-first-run --app="$address"
+  else
+    "${detach[@]}" xdg-open "$address"
+  fi
+}
+
+if [[ "${OCR_NO_WINDOW:-0}" == 1 ]]; then
+  exec bundle exec puma -b "tcp://127.0.0.1:$port" config.ru
+fi
+
+data_dir="${OCR_DATA_DIR:-projects}"
+mkdir -p "$data_dir"
+data_dir="$(cd "$data_dir" && pwd)"
+if ! editor_ready; then
+  "${detach[@]}" bundle exec puma -b "tcp://127.0.0.1:$port" config.ru \
+    < /dev/null >"$data_dir/server.log" 2>&1 &
+  server_pid=$!
+  for attempt in {1..50}; do
+    if editor_ready; then
+      break
+    fi
+    if ! kill -0 "$server_pid" 2>/dev/null; then
+      break
+    fi
+    sleep 0.1
+  done
+fi
+
+if ! editor_ready; then
+  echo "El editor no pudo abrir $address. Revisá el puerto y el archivo server.log." >&2
+  exit 1
+fi
+printf '%s\n' "$address"
+open_window "$data_dir" < /dev/null >"$data_dir/window.log" 2>&1

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+for dependency in ruby bundle curl pdfinfo pdftoppm pdftotext ffmpeg tesseract; do
+  if ! command -v "$dependency" >/dev/null; then
+    echo "Falta instalar $dependency." >&2
+    exit 1
+  fi
+done
+
+export BUNDLE_PATH="$PWD/vendor/bundle"
+bundle install
+mkdir -p models
+if [[ ! -s models/layout.onnx ]]; then
+  revision=46bbdf188bb0a772c08aed74882ce7e51a8f1ea6
+  download="$(mktemp models/layout.XXXXXXXX)"
+  trap 'rm -f -- "$download"' EXIT
+  curl --fail --location --retry 2 \
+    --output "$download" \
+    "https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx/resolve/$revision/inference.onnx"
+  [[ "$(wc -c < "$download")" -eq 130502049 ]]
+  mv -- "$download" models/layout.onnx
+fi
+printf '%s\n' 'Instalación lista. Abrí el editor con ./bin/ocr-editor.'

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="es-AR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mesa OCR</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a href="#" class="brand" aria-label="Mesa OCR, proyectos"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
+    <span class="local"><i></i> Procesamiento local</span>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <main id="home" class="home">
+    <section class="home-heading">
+      <div>
+        <h1>Proyectos</h1>
+        <p>Abrí un PDF o retomá un proyecto guardado.</p>
+      </div>
+      <div class="home-actions">
+        <button id="delete-all-projects" class="danger" hidden>Eliminar todos</button>
+        <label class="button primary" id="open-pdf-label" for="open-pdf"><span aria-hidden="true">＋</span> Abrir PDF</label>
+        <input id="open-pdf" type="file" accept="application/pdf,.pdf" class="visually-hidden">
+      </div>
+    </section>
+    <div id="project-grid" class="project-grid" aria-label="Proyectos guardados"></div>
+    <p id="empty-projects" class="empty-projects" hidden>Todavía no hay proyectos. Elegí un PDF para empezar.</p>
+  </main>
+
+  <main id="editor" class="editor" hidden>
+    <header class="editor-header">
+      <div class="document">
+        <a href="#" class="back" aria-label="Volver a proyectos">← <span>Proyectos</span></a>
+        <h1 id="document-title"></h1>
+        <span id="document-progress" class="small muted"></span>
+      </div>
+      <div class="actions">
+        <button id="pause" hidden>Pausar</button>
+        <button id="cancel" hidden>Cancelar</button>
+        <button id="detect">Detectar página</button>
+        <button id="detect-book">Detectar todo el PDF</button>
+        <button id="export-open" class="primary">Exportar .md</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside class="pages" aria-label="Páginas">
+        <div class="panel-heading"><h2>Páginas</h2><span id="page-count" class="small muted"></span></div>
+        <label class="visually-hidden" for="page-filter">Filtrar páginas</label>
+        <select id="page-filter">
+          <option value="all">Todas</option>
+          <option value="review">Por revisar</option>
+          <option value="undetected">Sin detectar</option>
+          <option value="attention">Con alertas</option>
+        </select>
+        <div id="page-list" class="page-list"></div>
+      </aside>
+
+      <section class="viewer" aria-label="Visor del PDF">
+        <div class="viewer-toolbar">
+          <button id="prev-page" aria-label="Página anterior">‹</button>
+          <label class="visually-hidden" for="page-input">Número de página</label>
+          <input id="page-input" type="number" min="1" value="1">
+          <button id="next-page" aria-label="Página siguiente">›</button>
+          <span id="page-state" class="page-state"></span>
+          <button id="draw" aria-pressed="false">Dibujar zona</button>
+          <button id="zoom" aria-pressed="false">Ampliar</button>
+        </div>
+        <div id="canvas-scroll" class="canvas-scroll">
+          <div id="paper" class="paper" hidden>
+            <img id="page-image" alt="Página del PDF" draggable="false">
+            <div id="overlay" class="overlay" tabindex="-1"></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="inspector" aria-label="Zonas de la página">
+        <div class="panel-heading"><h2>Zonas</h2><span id="zone-count" class="small muted"></span></div>
+        <p id="zones-empty" class="hint" hidden>Usá <strong>Detectar página</strong> o dibujá un recuadro.</p>
+        <div id="zone-list" class="zone-list" aria-label="Orden de lectura"></div>
+        <section id="zone-details" class="zone-details" hidden>
+          <label for="zone-kind">Categoría</label>
+          <select id="zone-kind"></select>
+          <div class="zone-actions">
+            <button id="zone-up" aria-label="Adelantar zona">↑</button>
+            <button id="zone-down" aria-label="Atrasar zona">↓</button>
+            <button id="zone-delete" class="danger" aria-keyshortcuts="Delete" title="Eliminar zona (Supr)">Eliminar</button>
+          </div>
+          <label for="zone-text">Transcripción</label>
+          <textarea id="zone-text" rows="4" placeholder="El editor reconoce esta zona al exportar."></textarea>
+          <button id="text-save">Guardar transcripción</button>
+        </section>
+        <div class="review-footer">
+          <div class="example-actions">
+            <button id="save-example" title="Usar esta página revisada para sugerir categorías en páginas parecidas">Guardar ejemplo</button>
+            <button id="apply-examples" title="Sugerir categorías en las páginas detectadas que siguen sin revisar">Aplicar ejemplos</button>
+          </div>
+          <button id="approve" class="primary">Marcar como revisada</button>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <dialog id="delete-project-dialog" aria-labelledby="delete-project-title">
+    <form id="delete-project-form">
+      <h2 id="delete-project-title"></h2>
+      <p id="delete-project-selection"></p>
+      <p class="muted">Se borrarán las copias de los PDF, las marcas, las transcripciones y las exportaciones guardadas en Mesa OCR. Esta acción es permanente.</p>
+      <p id="delete-project-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="delete-project-cancel" autofocus>Cancelar</button>
+        <button type="submit" id="delete-project-confirm" class="danger"></button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="export-dialog">
+    <form id="export-form">
+      <h2>Exportar Markdown</h2>
+      <p id="export-count" class="muted"></p>
+      <label for="ocr-language">Idioma del OCR</label>
+      <select id="ocr-language"></select>
+      <fieldset id="skip-categories"><legend>Omitir categorías</legend></fieldset>
+      <label class="check"><input id="force-ocr" type="checkbox"> Volver a reconocer desde la imagen</label>
+      <p id="export-status" class="hint" role="status" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="export-close">Cerrar</button>
+        <button type="submit" id="export-run" class="primary">Crear .md</button>
+      </div>
+    </form>
+    <section id="export-result" hidden>
+      <h3>Markdown guardado</h3>
+      <p id="export-path" class="small muted"></p>
+      <pre id="markdown-preview"></pre>
+      <a id="download" class="button" download>Descargar .md</a>
+    </section>
+  </dialog>
+</body>
+</html>
