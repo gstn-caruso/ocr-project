@@ -111,14 +111,25 @@
   <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-form">
       <h2 id="export-title">Exportar Markdown</h2>
+      <fieldset id="export-scope">
+        <legend>Páginas</legend>
+        <label class="check"><input id="export-all" type="radio" name="export-scope" checked> Todo el PDF</label>
+        <label class="check"><input id="export-selected" type="radio" name="export-scope"> Elegir páginas</label>
+      </fieldset>
+      <div id="export-range-fields" hidden>
+        <label for="export-range">Números de página</label>
+        <input id="export-range" type="text" autocomplete="off" aria-describedby="export-range-hint export-range-error" disabled>
+        <p id="export-range-hint" class="hint">Ingresá páginas y rangos separados por comas, por ejemplo, 2, 5-8, 12.</p>
+        <p id="export-range-error" class="hint" role="status" hidden></p>
+      </div>
+      <p id="export-count" class="muted" aria-live="polite"></p>
       <div id="approval-warning" hidden>
         <p id="unreviewed-count"></p>
         <p id="export-preparation" class="muted"></p>
       </div>
-      <p id="export-count" class="muted"></p>
       <label for="ocr-language">Idioma del OCR</label>
       <select id="ocr-language" required></select>
-      <fieldset id="skip-categories"><legend>Omitir categorías</legend></fieldset>
+      <fieldset id="export-categories"><legend>Categorías para incluir</legend></fieldset>
       <label class="check"><input id="force-ocr" type="checkbox"> Hacer OCR desde la imagen</label>
       <p id="export-status" class="hint" role="status" hidden></p>
       <div class="dialog-actions">

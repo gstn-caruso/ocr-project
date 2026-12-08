@@ -14,6 +14,7 @@ export function startEditor(root) {
   const exportDialog = ui["export-dialog"];
   const exportsByProject = new Map();
   let exportingProject = null;
+  let exportScopeProject = null;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -249,6 +250,7 @@ export function startEditor(root) {
       state.project = project;
       if (!sameIndex) updatePageList();
       updateProjectStatus();
+      if (!sameIndex && exportDialog.open && !exportingProject) updateExportDialog();
       if (state.gesture || state.saving || state.dirty) return;
       const changed = ["revision", "error", "queued", "detected"].some((key) => page[key] !== state.page[key]);
       if (changed) {
@@ -627,15 +629,38 @@ export function startEditor(root) {
       const checkbox = element("input");
       checkbox.type = "checkbox";
       checkbox.value = id;
-      checkbox.checked = options.ignored.includes(id);
+      checkbox.checked = !options.ignored.includes(id);
       label.prepend(checkbox);
-      ui["skip-categories"].append(label);
+      ui["export-categories"].append(label);
     }
   }
 
-  function pendingExportPages(project) {
-    const withLayout = Object.values(project.index).filter((page) => page.reviewable).length;
-    return { unreviewed: project.total - project.reviewed, missingLayout: project.total - withLayout };
+  function exportPageNumbers(total) {
+    if (ui["export-all"].checked) return Array.from({ length: total }, (_, index) => index + 1);
+
+    const numbers = new Set();
+    for (const part of ui["export-range"].value.split(",")) {
+      const range = part.trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+      if (!range) return null;
+
+      const first = Number(range[1]);
+      const last = Number(range[2] ?? range[1]);
+      if (first < 1 || last < first || last > total) return null;
+
+      for (let number = first; number <= last; number++) numbers.add(number);
+    }
+    return [...numbers];
+  }
+
+  function pendingExportPages(project, pages) {
+    let unreviewed = 0;
+    let missingLayout = 0;
+    for (const number of pages) {
+      const page = project.index[number];
+      if (!page?.approved) unreviewed++;
+      if (!page?.reviewable) missingLayout++;
+    }
+    return { unreviewed, missingLayout };
   }
 
   function updateExportActivity() {
@@ -658,23 +683,33 @@ export function startEditor(root) {
   }
 
   function updateExportDialog() {
-    const { total } = state.project;
-    const { unreviewed, missingLayout } = pendingExportPages(state.project);
-    ui["export-count"].textContent = total === 1 ? "1 página en un archivo .md" : `${total} páginas en un solo archivo .md`;
+    const project = state.project;
+    const all = ui["export-all"].checked;
+    const range = ui["export-range"];
+    const pages = exportPageNumbers(project.total);
+    const invalid = !pages && range.value.trim() !== "";
+    ui["export-range-fields"].hidden = all;
+    range.disabled = all;
+    range.setAttribute("aria-invalid", String(invalid));
+    ui["export-range-error"].textContent = `Ingresá números del 1 al ${project.total} y rangos en orden ascendente.`;
+    ui["export-range-error"].hidden = !invalid;
+
+    const count = pages?.length || 0;
+    const { unreviewed, missingLayout } = pendingExportPages(project, pages || []);
+    ui["export-count"].textContent = count ? `${count} ${count === 1 ? "página" : "páginas"} en un archivo .md` : "";
     ui["approval-warning"].hidden = unreviewed === 0;
     exportDialog.setAttribute("aria-describedby", unreviewed > 0
       ? "unreviewed-count export-preparation export-count" : "export-count");
     ui["export-run"].textContent = unreviewed > 0 ? "Aprobar y exportar .md" : "Exportar .md";
-    ui["export-run"].disabled = false;
+    ui["export-run"].disabled = !pages;
 
     ui["unreviewed-count"].textContent = unreviewed === 1
-      ? "Te queda 1 página sin revisar."
-      : `Te quedan ${unreviewed} páginas sin revisar.`;
+      ? "Hay 1 página sin revisar en la exportación."
+      : `Hay ${unreviewed} páginas sin revisar en la exportación.`;
     const detail = ui["export-preparation"];
-    if (missingLayout === 1) {
-      detail.textContent = "Se detectarán las zonas de 1 página y se aprobará el documento para exportarlo.";
-    } else if (missingLayout > 1) {
-      detail.textContent = `Se detectarán las zonas de ${missingLayout} páginas y se aprobará el documento para exportarlo.`;
+    if (missingLayout > 0) {
+      const pending = `${missingLayout} ${missingLayout === 1 ? "página" : "páginas"}`;
+      detail.textContent = `Se detectarán las zonas de ${pending} y se aprobarán las páginas pendientes de la exportación.`;
     } else {
       detail.textContent = "Se aprobarán las páginas pendientes con sus zonas actuales.";
     }
@@ -686,6 +721,11 @@ export function startEditor(root) {
     if (exportingProject) return notice("Ya hay una exportación en curso en otro proyecto.");
     if (state.saving) return notice("Esperá a que se guarden los cambios antes de exportar.");
     if (state.dirty) return notice("Guardá la transcripción antes de exportar.", true);
+    if (exportScopeProject !== state.project.id) {
+      ui["export-all"].checked = true;
+      ui["export-range"].value = "";
+      exportScopeProject = state.project.id;
+    }
     ui["export-close"].textContent = "Cancelar";
     ui["export-result"].hidden = true;
     ui["export-status"].hidden = true;
@@ -697,23 +737,29 @@ export function startEditor(root) {
 
   listen(ui["export-open"], "click", openExport);
   listen(ui["export-close"], "click", () => exportDialog.close());
+  listen(ui["export-scope"], "change", updateExportDialog);
+  listen(ui["export-range"], "input", updateExportDialog);
   listen(ui["export-form"], "submit", async (event) => {
     event.preventDefault();
     if (exportingProject || ui["export-run"].disabled) return;
     const id = state.project.id;
     const status = ui["export-status"];
-    const ignored = Array.from(ui["skip-categories"].querySelectorAll("input:checked"), (checkbox) => checkbox.value);
-    const { unreviewed, missingLayout } = pendingExportPages(state.project);
+    const ignored = Array.from(ui["export-categories"].querySelectorAll("input:not(:checked)"), (checkbox) => checkbox.value);
+    const pages = exportPageNumbers(state.project.total);
+    if (!pages) return;
+    const { unreviewed, missingLayout } = pendingExportPages(state.project, pages);
     const settings = {
       language: ui["ocr-language"].value,
       ignored,
       force_ocr: ui["force-ocr"].checked,
       confirmed_unreviewed: unreviewed,
     };
+    if (ui["export-selected"].checked) settings.page_numbers = pages;
     exportingProject = id;
     ui["export-result"].hidden = true;
     ui["export-run"].disabled = true;
-    ui["ocr-language"].disabled = ui["skip-categories"].disabled = ui["force-ocr"].disabled = true;
+    ui["export-scope"].disabled = ui["export-range"].disabled = true;
+    ui["ocr-language"].disabled = ui["export-categories"].disabled = ui["force-ocr"].disabled = true;
     status.textContent = missingLayout > 0
       ? "Detectando las zonas pendientes y preparando el Markdown…"
       : "Reconociendo las zonas seleccionadas antes de guardar el Markdown…";
@@ -739,7 +785,8 @@ export function startEditor(root) {
       if (state.project?.id === id) status.textContent = error.message;
     } finally {
       exportingProject = null;
-      ui["ocr-language"].disabled = ui["skip-categories"].disabled = ui["force-ocr"].disabled = false;
+      ui["export-scope"].disabled = false;
+      ui["ocr-language"].disabled = ui["export-categories"].disabled = ui["force-ocr"].disabled = false;
       updateExportActivity();
       if (state.project?.id === id) {
         updateExportDialog();
