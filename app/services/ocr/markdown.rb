@@ -14,16 +14,17 @@ module OCR
       @settings = { "language" => language, "dpi" => DPI, "force_ocr" => force_ocr }
     end
 
-    def export(confirmed_unreviewed: nil)
+    def export(confirmed_unreviewed: nil, page_numbers: nil)
       files = ProjectFiles.new(@project)
       files.with_export_lock do
-        pages = if confirmed_unreviewed.nil?
-          @project.pages.where(approved: true).order(:number).pluck(:number)
+        pages = if page_numbers || !confirmed_unreviewed.nil?
+          selection = page_numbers || (1..@project.total)
+          prepare_pages(selection, confirmed_unreviewed || 0)
+          selection
         else
-          prepare_document(confirmed_unreviewed)
-          (1..@project.total).to_a
+          @project.pages.where(approved: true).order(:number).pluck(:number)
         end
-        raise Error, "Aprobá al menos una página antes de exportar." if pages.empty?
+        raise Error, "Aprobá al menos una página antes de exportar." if pages.size.zero?
 
         name = filename(@project.name)
         key = "#{Time.now.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
@@ -40,16 +41,16 @@ module OCR
           destination = File.join(root, key)
           File.rename(staging, destination)
           { "key" => key, "filename" => name, "path" => File.join(destination, name),
-            "markdown" => md, "pages" => pages.length }
+            "markdown" => md, "pages" => pages.size }
         end
       end
     end
 
     private
 
-    def prepare_document(confirmed_unreviewed)
-      @project.check_unreviewed_count!(confirmed_unreviewed)
-      @project.missing_layout_pages.each do |number|
+    def prepare_pages(page_numbers, confirmed_unreviewed)
+      @project.check_unreviewed_count!(confirmed_unreviewed, page_numbers: page_numbers)
+      @project.missing_layout_pages(page_numbers).each do |number|
         Detection.with_lock do
           next if @project.page_at(number).reviewable?
 
@@ -57,7 +58,8 @@ module OCR
           @project.finish_missing_layout(number, proposals)
         end
       end
-      @project.approve_pending_pages(unreviewed_count: confirmed_unreviewed, reviewable_count: confirmed_unreviewed)
+      @project.approve_pending_pages(unreviewed_count: confirmed_unreviewed,
+        reviewable_count: confirmed_unreviewed, page_numbers: page_numbers)
     end
 
     def filename(title)
@@ -88,7 +90,7 @@ module OCR
           format_text(kind, text.to_s)
         end
       end
-      (["<!-- Página #{number} -->"] + sections).join("\n\n")
+      sections.join("\n\n")
     end
 
     def visual(zone, number, index, image, staging)

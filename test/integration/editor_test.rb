@@ -13,6 +13,9 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select "button#export-open:not([disabled])", text: "Exportar .md"
     assert_select "dialog#export-dialog button", text: "Cancelar"
     assert_select "dialog#export-dialog #approval-warning"
+    assert_select "#export-scope input#export-all[checked]"
+    assert_select "#export-range-fields[hidden] input#export-range[disabled]"
+    assert_select "#export-categories legend", text: "Categorías para incluir"
 
     get pwa_manifest_path
     assert_equal "application/manifest+json", response.media_type
@@ -141,9 +144,8 @@ class EditorTest < ActionDispatch::IntegrationTest
       export = response.parsed_body
       markdown = File.read(export.fetch("path"))
       assert_equal 2, export.fetch("pages")
-      assert_equal %w[1 2], markdown.scan(/<!-- Página (\d+) -->/).flatten
-      assert_match(/Mesa OCR/i, markdown)
-      assert_includes markdown, "Transcripción revisada"
+      assert_match(/\AMesa OCR[^\n]*\n\nTranscripción revisada\n\z/i, markdown)
+      refute_match(/<!-- Página \d+ -->/, markdown)
       refute_includes markdown, "Ocultar encabezado"
       assert_equal [1, 2], project.pages.where(approved: true).order(:number).pluck(:number)
       assert_equal "ocr", project.page_at(1).zones.last.fetch("text_source")
@@ -152,6 +154,38 @@ class EditorTest < ActionDispatch::IntegrationTest
       get "/api/projects/#{project.fingerprint}/exports/#{export.fetch('key')}/download"
       assert_response :success
       assert_match(/\Aattachment/, response.headers.fetch("Content-Disposition"))
+      assert_equal markdown, response.body.dup.force_encoding(Encoding::UTF_8)
+    end
+  end
+
+  test "a partial export detects and approves only selected pages" do
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Selección.pdf")
+      project.update!(mode: "paused", detection_queue: [1, 2])
+      settings = { language: OCR.languages.first, ignored: [], confirmed_unreviewed: 1 }
+
+      [nil, [], [0], [3], ["2"]].each do |invalid|
+        post export_api_project_path(project), params: settings.merge(page_numbers: invalid), as: :json
+        assert_response :unprocessable_content
+      end
+
+      post export_api_project_path(project), params: settings.merge(page_numbers: [2], confirmed_unreviewed: 2), as: :json
+      assert_response :conflict
+      assert_empty project.pages
+
+      post export_api_project_path(project), params: settings.merge(page_numbers: [2, 2]), as: :json
+      assert_response :created
+      export = response.parsed_body
+      assert_equal 1, export.fetch("pages")
+      markdown = export.fetch("markdown")
+      assert_match(/Segunda pagina/i, markdown)
+      refute_match(/Mesa OCR|<!-- Página \d+ -->/i, markdown)
+      assert_equal [2], project.pages.where(detected: true, approved: true).pluck(:number)
+      refute project.page_at(1).persisted?
+      assert_equal [1], project.reload.detection_queue
+
+      get "/api/projects/#{project.fingerprint}/exports/#{export.fetch('key')}/download"
+      assert_response :success
       assert_equal markdown, response.body.dup.force_encoding(Encoding::UTF_8)
     end
   end

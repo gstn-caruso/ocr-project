@@ -88,9 +88,10 @@ class Project < ApplicationRecord
     end
   end
 
-  def missing_layout_pages
-    with_layout = pages.select(:number, :detected, :zones).filter_map { |page| page.number if page.reviewable? }
-    (1..total).to_a - with_layout
+  def missing_layout_pages(page_numbers)
+    with_layout = pages.where(number: page_numbers).select(:number, :detected, :zones)
+      .filter_map { |page| page.number if page.reviewable? }
+    page_numbers.to_a - with_layout
   end
 
   def finish_missing_layout(number, proposals)
@@ -124,10 +125,10 @@ class Project < ApplicationRecord
     end
   end
 
-  def approve_pending_pages(unreviewed_count:, reviewable_count:)
+  def approve_pending_pages(unreviewed_count:, reviewable_count:, page_numbers: 1..total)
     with_lock do
-      check_unreviewed_count!(unreviewed_count)
-      reviewable = pages.where(approved: false).select(&:reviewable?)
+      check_unreviewed_count!(unreviewed_count, page_numbers: page_numbers)
+      reviewable = pages.where(number: page_numbers, approved: false).select(&:reviewable?)
       if reviewable_count != reviewable.size
         raise OCR::Conflict, "Cambió la cantidad de páginas pendientes. Revisá el nuevo recuento antes de confirmar."
       end
@@ -142,8 +143,8 @@ class Project < ApplicationRecord
     end
   end
 
-  def check_unreviewed_count!(count)
-    return if count == total - pages.where(approved: true).count
+  def check_unreviewed_count!(count, page_numbers:)
+    return if count == page_numbers.size - pages.where(number: page_numbers, approved: true).count
 
     raise OCR::Conflict, "Cambió la cantidad de páginas pendientes. Revisá el nuevo recuento antes de confirmar."
   end

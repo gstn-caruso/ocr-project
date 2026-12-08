@@ -20,7 +20,7 @@ Podés trabajar sin Internet con el servidor local en ejecución. Si el servidor
 1. En **Proyectos**, abrí un PDF nuevo o continuá uno de la grilla.
 2. Usá **Detectar página** para la página actual o **Detectar todo el PDF** para procesar las páginas pendientes. La página visible tiene prioridad. Podés pausar, reanudar o cancelar la cola.
 3. Ajustá los recuadros, sus categorías y el orden. **Marcar como revisada** confirma una página para exportarla. Podés guardar una página revisada como ejemplo y aplicar los ejemplos a las detecciones pendientes de revisión.
-4. Elegí **Exportar .md** para descargar el PDF completo en un solo Markdown. Si quedan páginas sin revisar, confirmá su aprobación en el aviso. El editor detecta las zonas que falten, aprovecha el texto digital y usa OCR donde hace falta. Podés elegir el idioma, omitir categorías o pedir OCR desde la imagen en todas las zonas de texto. La exportación conserva las transcripciones manuales y el orden aprobado.
+4. En **Exportar .md**, elegí **Todo el PDF** o **Elegir páginas**. Podés combinar páginas y rangos, por ejemplo, `2, 5-8, 12`. Si quedan páginas seleccionadas sin revisar, confirmá su aprobación en el aviso. El editor detecta las zonas que falten, aprovecha el texto digital y usa OCR donde hace falta. Podés elegir el idioma, marcar las categorías que quieras incluir o pedir OCR desde la imagen en todas las zonas de texto. La exportación conserva las transcripciones manuales y el orden aprobado.
 
 ## Datos locales
 
