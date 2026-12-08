@@ -1,23 +1,4 @@
-require "open3"
-require "tempfile"
-require "fileutils"
-
 module OCR
-  class Error < StandardError; end
-
-  def self.run(*arguments, input: nil)
-    options = { binmode: true }
-    options[:stdin_data] = input if input
-    output, error, status = Open3.capture3(*arguments, **options)
-    unless status.success?
-      detail = error.force_encoding(Encoding::UTF_8).scrub.lines.first.to_s.strip
-      raise Error, [arguments.first, detail].reject(&:empty?).join(" · ")
-    end
-    output
-  rescue Errno::ENOENT
-    raise Error, "Falta instalar #{arguments.first}."
-  end
-
   class PDF
     VIEW_SIZE = "1450"
 
@@ -72,7 +53,7 @@ module OCR
       end
 
       crop = self.class.crop(image, zone.fetch("box"))
-      output = OCR.run("tesseract", "stdin", "stdout", "-l", language, "--dpi", dpi.to_s,
+      output = OCR.run("tesseract", "stdin", "stdout", *OCR.tesseract_model_options(language), "-l", language, "--dpi", dpi.to_s,
         "--psm", "6", "-c", "preserve_interword_spaces=#{code ? 1 : 0}", input: crop)
       clean = output.force_encoding(Encoding::UTF_8).scrub
       [code ? clean.rstrip : clean.strip, "ocr"]

@@ -7,7 +7,7 @@ El editor trabaja en la máquina local, guarda los proyectos y entrega Markdown.
 1. **Abrir PDF.** La ventana inicial ofrece **Abrir PDF** y una grilla de proyectos con portada, progreso y última página visitada. Los proyectos guardan el PDF y sus marcas, incluidas las categorías corregidas a mano.
 2. **Detectar zonas.** La detección se inicia a pedido con **Detectar página** o **Detectar todo el PDF**. La segunda opción procesa las páginas pendientes y prioriza la página visible. Se puede pausar, reanudar o cancelar la cola. Una vez procesadas todas las páginas, se puede volver a detectar el PDF completo.
 3. **Revisar el layout.** El editor superpone recuadros numerados y presenta el tipo de zona y la confianza del detector. Se pueden dibujar, mover, redimensionar, borrar, reclasificar y reordenar zonas. Los cambios manuales se guardan y tienen prioridad al repetir la detección. Las categorías dudosas y los solapamientos sirven para localizar páginas que conviene revisar.
-4. **Exportar .md.** Se pueden pedir exportaciones en cualquier momento después de revisar al menos una página. El usuario elige el idioma y las categorías a omitir. El editor procesa las zonas de contenido de las páginas revisadas y aprovecha las transcripciones guardadas y el texto digital utilizable. Hace OCR de los recortes que lo requieran. Cada exportación se guarda con la fecha y tiene una vista previa y una descarga del Markdown.
+4. **Exportar .md.** El usuario puede pedir la exportación desde que abre el PDF. Si quedan páginas sin revisar, el editor muestra el recuento y pide confirmación antes de detectar las zonas faltantes y aprobar las páginas. El usuario elige el idioma y las categorías a omitir. El editor conserva las transcripciones guardadas, reconoce las zonas seleccionadas y descarga un único Markdown con el documento completo en orden.
 
 El flujo sigue el análisis de página previo al reconocimiento que documenta ABBYY FineReader. [Guía de ABBYY FineReader](https://help.abbyy.com/en-us/finereader/16/user_guide/pageanalysis/)
 
@@ -23,9 +23,9 @@ El flujo sigue el análisis de página previo al reconocimiento que documenta AB
 
 ## Implementación
 
-- La aplicación web local corre en Ruby y abre en una ventana de navegador en modo aplicación. Poppler renderiza las páginas y lee el texto digital.
+- La aplicación local corre en Rails y se instala como PWA desde el navegador. Poppler renderiza las páginas y lee el texto digital.
 - PP-DocLayoutV3 detecta los recuadros, sus tipos, su confianza y el orden propuesto. Si una página tiene contenido visible pero no devuelve zonas, el editor analiza un recorte del contenido y deja la propuesta marcada para revisión. Ruby ejecuta los pesos oficiales en CPU mediante ONNX Runtime. [Pesos ONNX oficiales](https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx) · [ONNX Runtime para Ruby](https://github.com/ankane/onnxruntime-ruby)
-- Tesseract reconoce contenido por recorte. Ruby guarda la huella del PDF, el estado de cada página, las coordenadas normalizadas, las correcciones y las transcripciones.
+- Tesseract reconoce contenido por recorte. Active Storage guarda el PDF y SQLite conserva la huella, el estado de cada página, las coordenadas, las correcciones y las transcripciones. Active Job procesa la cola de detección.
 - Se instala y se abre con los comandos del [README](README.md).
 
 ## Validación con el Bluebook

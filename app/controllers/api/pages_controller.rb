@@ -1,0 +1,42 @@
+module Api
+  class PagesController < BaseController
+    def show
+      project.focus_page(number) if params[:focus] == "1"
+      render json: page.details
+    end
+
+    def image
+      expires_in 1.day, public: false
+      send_data OCR::ProjectFiles.new(project).page_image(number), type: "image/png", disposition: "inline"
+    end
+
+    def layout
+      render json: page.save_layout(payload.fetch("revision"), payload.fetch("zones")).details
+    end
+
+    def review
+      render json: page.review(payload.fetch("revision"), payload.fetch("approved") == true).details
+    end
+
+    def approve_all
+      approved = project.approve_pending_pages(
+        unreviewed_count: payload.fetch("unreviewed"), reviewable_count: payload.fetch("reviewable")
+      )
+      render json: { approved: approved }
+    end
+
+    def text
+      render json: page.save_text(payload.fetch("revision"), payload.fetch("id"), payload.fetch("text")).details
+    end
+
+    private
+
+    def page
+      project.page_at(number)
+    end
+
+    def number
+      params[:id].to_i
+    end
+  end
+end
