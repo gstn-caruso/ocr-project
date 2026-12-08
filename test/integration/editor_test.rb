@@ -190,6 +190,42 @@ class EditorTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "export reads whole columns in the displayed order and honors zones reordered by the user" do
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Dos columnas.pdf")
+      zones = [
+        ["Izquierda uno", [0.08, 0.10, 0.46, 0.35]],
+        ["Derecha uno", [0.53, 0.10, 0.90, 0.35]],
+        ["Izquierda dos", [0.08, 0.39, 0.46, 0.65]],
+        ["Derecha dos", [0.53, 0.39, 0.90, 0.65]]
+      ].map do |text, box|
+        { "id" => SecureRandom.hex(8), "kind" => "text", "box" => box,
+          "text" => text, "text_source" => "manual" }
+      end
+      project.pages.create!(number: 1, detected: true, zones: zones)
+      project.pages.create!(number: 2, detected: true, zones: zones)
+      expected_order = [zones[0], zones[2], zones[1], zones[3]]
+
+      get api_project_page_path(project, 1)
+      assert_equal expected_order.pluck("id"), response.parsed_body.fetch("zones").pluck("id")
+
+      put layout_api_project_page_path(project, 1), params: { revision: 0, zones: expected_order }, as: :json
+      assert_response :success
+      assert_equal false, response.parsed_body.fetch("manual_order")
+
+      put layout_api_project_page_path(project, 2), params: { revision: 0, zones: zones.reverse }, as: :json
+      assert_response :success
+      assert_equal true, response.parsed_body.fetch("manual_order")
+
+      post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [],
+        confirmed_unreviewed: 2 }, as: :json
+      assert_response :created
+      expected_text = (expected_order + zones.reverse).pluck("text").join("\n\n") + "\n"
+      assert_equal expected_text, response.parsed_body.fetch("markdown")
+      assert_equal expected_order.pluck("id"), project.page_at(1).zones.pluck("id")
+    end
+  end
+
   test "the legacy import preserves the page, queue, examples and original PDF" do
     with_pdf do |file|
       fingerprint = Digest::SHA256.file(file.path).hexdigest

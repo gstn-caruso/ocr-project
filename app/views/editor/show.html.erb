@@ -1,31 +1,37 @@
   <header class="masthead">
     <a href="#" class="brand" aria-label="Mesa OCR, proyectos"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
-    <span class="local"><i></i> Procesamiento local</span>
+    <span class="local">Procesamiento local</span>
   </header>
   <div id="notice" role="status" hidden></div>
   <main id="home" class="home">
     <section class="home-heading">
       <div>
         <h1>Proyectos</h1>
-        <p>Abrí un PDF o retomá un proyecto guardado.</p>
+        <p>Editá las zonas de tus PDF y exportalas a Markdown.</p>
       </div>
       <div class="home-actions">
-      <button type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
+        <button type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
         <button id="delete-all-projects" class="danger" hidden>Eliminar todos</button>
-        <label class="button primary" id="open-pdf-label" for="open-pdf"><span aria-hidden="true">＋</span> Abrir PDF</label>
+        <label class="button primary" id="open-pdf-label" for="open-pdf"><span class="plus-icon" aria-hidden="true"></span> Abrir PDF</label>
         <input id="open-pdf" type="file" accept="application/pdf,.pdf" class="visually-hidden">
       </div>
     </section>
     <div id="project-grid" class="project-grid" aria-label="Proyectos guardados"></div>
-    <p id="empty-projects" class="empty-projects" hidden>Todavía no hay proyectos. Elegí un PDF para empezar.</p>
+    <section id="empty-projects" class="empty-projects" hidden>
+      <span class="document-icon" aria-hidden="true"></span>
+      <h2>Todavía no hay proyectos</h2>
+      <p>Abrí un PDF para empezar.</p>
+    </section>
   </main>
 
   <main id="editor" class="editor" hidden>
     <header class="editor-header">
       <div class="document">
-        <a href="#" class="back" aria-label="Volver a proyectos">← <span>Proyectos</span></a>
-        <h1 id="document-title"></h1>
-        <span id="document-progress" class="small muted"></span>
+        <a href="#" class="back" aria-label="Volver a proyectos"><span aria-hidden="true">←</span> Proyectos</a>
+        <div class="document-meta">
+          <h1 id="document-title"></h1>
+          <span id="document-progress" class="small muted"></span>
+        </div>
       </div>
       <div class="actions">
         <button id="pause" hidden>Pausar</button>
@@ -39,7 +45,7 @@
     </header>
     <div class="workspace">
       <aside class="pages" aria-label="Páginas">
-        <div class="panel-heading"><h2>Páginas</h2><span id="page-count" class="small muted"></span></div>
+        <div class="panel-heading"><h2>Páginas</h2><span id="page-count" class="panel-count"></span></div>
         <label class="visually-hidden" for="page-filter">Filtrar páginas</label>
         <select id="page-filter">
           <option value="all">Todas</option>
@@ -52,13 +58,17 @@
 
       <section class="viewer" aria-label="Visor del PDF">
         <div class="viewer-toolbar">
-          <button id="prev-page" aria-label="Página anterior">‹</button>
-          <label class="visually-hidden" for="page-input">Número de página</label>
-          <input id="page-input" type="number" min="1" value="1">
-          <button id="next-page" aria-label="Página siguiente">›</button>
+          <div class="page-navigation" role="group" aria-label="Navegación de páginas">
+            <button id="prev-page" aria-label="Página anterior">‹</button>
+            <label class="visually-hidden" for="page-input">Número de página</label>
+            <input id="page-input" type="number" min="1" value="1">
+            <button id="next-page" aria-label="Página siguiente">›</button>
+          </div>
           <span id="page-state" class="page-state"></span>
-          <button id="draw" aria-pressed="false">Dibujar zona</button>
-          <button id="zoom" aria-pressed="false">Ampliar</button>
+          <div class="viewer-actions">
+            <button id="draw" aria-pressed="false">Dibujar zona</button>
+            <button id="zoom" aria-pressed="false">Ampliar</button>
+          </div>
         </div>
         <div id="canvas-scroll" class="canvas-scroll">
           <div id="paper" class="paper" hidden>
@@ -69,7 +79,7 @@
       </section>
 
       <aside class="inspector" aria-label="Zonas de la página">
-        <div class="panel-heading"><h2>Zonas</h2><span id="zone-count" class="small muted"></span></div>
+        <div class="panel-heading"><h2>Zonas</h2><span id="zone-count" class="panel-count"></span></div>
         <p id="zones-empty" class="hint" hidden>Usá <strong>Detectar página</strong> o dibujá un recuadro.</p>
         <div id="zone-list" class="zone-list" aria-label="Orden de lectura"></div>
         <section id="zone-details" class="zone-details" hidden>

@@ -282,8 +282,9 @@ export function startEditor(root) {
   function updatePageList(scrollToCurrent = false) {
     const project = state.project;
     const filter = ui["page-filter"].value;
-    const previousScroll = ui["page-list"].scrollTop;
-    const focused = ui["page-list"].contains(document.activeElement) ? document.activeElement.dataset.number : null;
+    const pageList = ui["page-list"];
+    const { scrollTop, scrollLeft } = pageList;
+    const focused = pageList.contains(document.activeElement) ? document.activeElement.dataset.number : null;
     const rows = [];
     for (let number = 1; number <= project.total; number++) {
       const status = project.index[number] || {};
@@ -297,22 +298,48 @@ export function startEditor(root) {
       dot.dataset.status = status.error ? "error" : status.approved ? "approved"
         : status.needs_review ? "attention" : status.detected ? "detected" : "";
       dot.title = { error: "Error de detección", approved: "Revisada", attention: "Con alertas", detected: "Detectada" }[dot.dataset.status] || "Sin detectar";
+      row.setAttribute("aria-label", `Página ${number} · ${dot.title}`);
       row.append(dot);
       rows.push(row);
     }
-    ui["page-list"].replaceChildren(...rows);
-    ui["page-list"].scrollTop = previousScroll;
-    if (focused) ui["page-list"].querySelector(`[data-number="${focused}"]`)?.focus({ preventScroll: true });
-    if (scrollToCurrent) ui["page-list"].querySelector('[aria-current=true]')?.scrollIntoView({ block: "nearest" });
+    pageList.replaceChildren(...rows);
+    pageList.scrollTo(scrollLeft, scrollTop);
+    if (focused) pageList.querySelector(`[data-number="${focused}"]`)?.focus({ preventScroll: true });
+    if (scrollToCurrent) {
+      const current = pageList.querySelector('[aria-current=true]');
+      if (current) {
+        const minLeft = current.offsetLeft + current.offsetWidth - pageList.clientWidth;
+        const minTop = current.offsetTop + current.offsetHeight - pageList.clientHeight;
+        const left = Math.min(current.offsetLeft, Math.max(pageList.scrollLeft, minLeft));
+        const top = Math.min(current.offsetTop, Math.max(pageList.scrollTop, minTop));
+        pageList.scrollTo(left, top);
+      }
+    }
     ui["page-count"].textContent = filter === "all" ? String(project.total) : `${rows.length}/${project.total}`;
   }
 
   function updatePageStatus() {
     const page = state.page;
-    const status = page.error || (page.queued ? (state.project.mode === "paused" ? "Detección pausada" : "En cola de detección")
-      : page.approved ? "Revisada" : page.needs_review ? "Revisar zonas con alertas"
-      : page.detected ? "Zonas detectadas" : "Sin detectar");
-    ui["page-state"].textContent = status;
+    let status = "undetected";
+    let message = "Sin detectar";
+    if (page.error) {
+      status = "error";
+      message = page.error;
+    } else if (page.queued) {
+      status = "queued";
+      message = state.project.mode === "paused" ? "Detección pausada" : "En cola de detección";
+    } else if (page.approved) {
+      status = "approved";
+      message = "Revisada";
+    } else if (page.needs_review) {
+      status = "attention";
+      message = "Revisar zonas con alertas";
+    } else if (page.detected) {
+      status = "detected";
+      message = "Zonas detectadas";
+    }
+    ui["page-state"].dataset.status = status;
+    ui["page-state"].textContent = message;
   }
 
   function updateEditor(scrollToCurrent = false) {
