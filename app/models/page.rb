@@ -3,7 +3,7 @@ class Page < ApplicationRecord
 
   def details
     {
-      "number" => number, "zones" => zones, "deleted" => deleted_boxes, "revision" => revision,
+      "number" => number, "zones" => zones_in_reading_order, "deleted" => deleted_boxes, "revision" => revision,
       "detected" => detected, "approved" => approved, "error" => error, "manual_order" => manual_order,
       "queued" => project.detection_queue.include?(number), "needs_review" => needs_review?
     }
@@ -16,6 +16,12 @@ class Page < ApplicationRecord
 
   def reviewable?
     detected? || zones.any?
+  end
+
+  def zones_in_reading_order
+    return zones if !detected? || approved? || manual_order?
+
+    OCR::ReadingOrder.sort(zones)
   end
 
   def save_layout(expected_revision, input)
@@ -44,7 +50,7 @@ class Page < ApplicationRecord
         end
       end
 
-      previous_ids = page.zones.pluck("id")
+      previous_ids = page.zones_in_reading_order.pluck("id")
       surviving_ids = replacement.pluck("id") & previous_ids
       page.manual_order = true if surviving_ids != previous_ids.intersection(surviving_ids)
       page.deleted_boxes += existing.values.pluck("box")
@@ -60,6 +66,7 @@ class Page < ApplicationRecord
   def assign_review(value)
     raise OCR::Error, "Detectá o dibujá las zonas antes de aprobar la página." unless reviewable?
 
+    self.zones = zones_in_reading_order if value
     self.approved = value
     zones.each { |zone| zone["locked"] = true } if value
   end

@@ -1,34 +1,47 @@
 # Mesa OCR
 
-PWA local para editar zonas de un PDF y exportarlas a Markdown. La aplicación usa Rails 8.1, SQLite y Active Storage.
+Mesa OCR convierte libros, apuntes y otros documentos PDF en Markdown editable. Detecta zonas de texto, títulos, tablas y figuras, y te deja corregir qué se lee y en qué orden antes de exportar. Aprovecha el texto incorporado al PDF y usa Tesseract para reconocer el de las páginas escaneadas.
 
-## Abrir e instalar la PWA
+Los PDF se procesan en tu equipo. La aplicación se abre en el navegador como una PWA local y adapta los colores de la interfaz al modo claro u oscuro del sistema.
 
-En Linux necesitás Ruby, Bundler 4, Poppler, FFmpeg y Tesseract 4 o posterior. El entorno de referencia usa Ruby 4.0.7. La instalación descarga las gemas, el modelo de detección y los modelos de OCR que falten para español, inglés, portugués, francés, alemán e italiano. Los idiomas adicionales instalados en Tesseract también aparecen en el editor.
+## Instalación en Linux
+
+Necesitás Git, Ruby (4.0.7 en el entorno de referencia), Bundler 4, `curl`, Poppler (`pdfinfo`, `pdftoppm` y `pdftotext`), FFmpeg y Tesseract 4 o posterior.
 
 ```bash
+git clone https://github.com/gstn-caruso/ocr-project.git
+cd ocr-project
 bin/setup
 bin/ocr-editor
 ```
 
-El lanzador abre [127.0.0.1:4567](http://127.0.0.1:4567) en el navegador. En Chrome o Chromium, usá **Instalar Mesa OCR** o la opción de instalación del navegador. La PWA instalada abre en su propia ventana. Para dejar el servidor en la terminal, ejecutá `OCR_NO_WINDOW=1 bin/ocr-editor`.
+`bin/setup` prepara SQLite y descarga las gemas, el modelo de detección y los modelos de OCR que falten para español, inglés, portugués, francés, alemán e italiano. El editor también ofrece los idiomas que tengas instalados en Tesseract.
 
-Podés trabajar sin Internet con el servidor local en ejecución. Si el servidor está apagado, la PWA muestra cómo volver a iniciarlo.
+El lanzador abre el editor en [127.0.0.1:4567](http://127.0.0.1:4567). En Chrome o Chromium, usá **Instalar Mesa OCR** para abrirla en su propia ventana. Después de la instalación inicial podés trabajar sin Internet con el servidor local en ejecución. Para iniciar el servidor en primer plano, ejecutá `OCR_NO_WINDOW=1 bin/ocr-editor`.
 
 ## Trabajar con un PDF
 
-1. En **Proyectos**, abrí un PDF nuevo o continuá uno de la grilla.
-2. Usá **Detectar página** para la página actual o **Detectar todo el PDF** para procesar las páginas pendientes. La página visible tiene prioridad. Podés pausar, reanudar o cancelar la cola.
-3. Ajustá los recuadros, sus categorías y el orden. **Marcar como revisada** confirma una página para exportarla. Podés guardar una página revisada como ejemplo y aplicar los ejemplos a las detecciones pendientes de revisión.
-4. En **Exportar .md**, elegí **Todo el PDF** o **Elegir páginas**. Podés combinar páginas y rangos, por ejemplo, `2, 5-8, 12`. Si quedan páginas seleccionadas sin revisar, confirmá su aprobación en el aviso. El editor detecta las zonas que falten, aprovecha el texto digital y usa OCR donde hace falta. Podés elegir el idioma, marcar las categorías que quieras incluir o pedir OCR desde la imagen en todas las zonas de texto. La exportación conserva las transcripciones manuales y el orden aprobado.
+1. En **Proyectos**, elegí **Abrir PDF** o retomá un proyecto guardado. El panel de la izquierda permite seleccionar y filtrar las páginas.
+2. Usá **Detectar página** para analizar la página visible o **Detectar todo el PDF** para procesar las pendientes. La página que estás viendo tiene prioridad en la cola, que podés pausar, reanudar o cancelar.
+3. Revisá los recuadros numerados en el visor. Usá **Dibujar zona** para agregar uno y el panel **Zonas** para cambiar su categoría, moverlo en el orden de lectura o guardar una transcripción manual.
+4. Elegí **Marcar como revisada** para confirmar la página. Si otras páginas tienen una estructura similar, podés guardar esta como ejemplo y aplicar los ejemplos para sugerir categorías.
+5. Usá **Exportar .md** para generar un solo Markdown del PDF completo o de una selección de páginas. Podés combinar páginas y rangos, por ejemplo, `2, 5-8, 12`. Elegí el idioma del OCR y las categorías que quieras incluir. **Hacer OCR desde la imagen** fuerza el reconocimiento incluso si el PDF trae texto digital.
+
+### Orden de lectura y exportación
+
+Cuando encuentra columnas en paralelo, Mesa OCR propone leer cada columna completa de arriba abajo antes de pasar a la siguiente, de izquierda a derecha. Los números sobre el PDF muestran el orden de lectura. Si lo ajustás en **Zonas**, tu orden tiene prioridad.
+
+Si la selección incluye páginas pendientes, la app te pide confirmar su aprobación para exportar y detecta las zonas que falten. El Markdown respeta el orden aprobado y usa las transcripciones que guardaste. Si incluye figuras o fórmulas, mové la carpeta `assets/` junto con el archivo `.md` para conservar las imágenes.
 
 ## Datos locales
 
-`bin/setup` prepara SQLite e importa los proyectos de la versión anterior que encuentre en `projects/`. Conserva el PDF, la última página visitada, las marcas, las transcripciones, los ejemplos, la cola y las exportaciones existentes. La importación se puede repetir con `bin/rails ocr:import_legacy`. Cada PDF se identifica por su huella SHA-256 y su estado se importa una sola vez.
+Los PDF, las marcas, las transcripciones y las exportaciones se guardan en `projects/` o en la carpeta indicada por `OCR_DATA_DIR`. Cada exportación tiene su propia subcarpeta en `projects/<proyecto>/exports/`.
 
-Los datos quedan en `projects/` o en la carpeta indicada por `OCR_DATA_DIR`. Cada exportación tiene su propia carpeta bajo `projects/<proyecto>/exports/`. Si el Markdown incluye figuras o fórmulas, conservá su carpeta `assets/` al moverlo.
+Si venís de una versión anterior, `bin/setup` importa los proyectos existentes junto con su estado y sus exportaciones. También podés ejecutar `bin/rails ocr:import_legacy`. La importación identifica cada PDF por su huella SHA-256 para evitar duplicados.
 
 ## Desarrollo
+
+La aplicación usa Rails 8.1, SQLite y Active Storage. Después de correr `bin/setup`, podés ejecutar las pruebas y verificar la carga del código.
 
 ```bash
 bin/rails test
