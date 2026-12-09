@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if git rev-parse --verify --quiet MERGE_HEAD >/dev/null; then
+  exit 0
+fi
+
+git stripspace --strip-comments < "$1" | ruby script/conventional_commits.rb

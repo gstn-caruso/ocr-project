@@ -2,6 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+if [[ "${1:-}" == --version ]]; then
+  exec cat VERSION
+fi
+
 port="${OCR_PORT:-4567}"
 if [[ ! "$port" =~ ^[0-9]+$ ]]; then
   echo "OCR_PORT debe ser un número de puerto." >&2
@@ -16,7 +20,10 @@ fi
 editor_running() {
   local health
   health="$(curl --noproxy '*' -fsS --max-time 1 "$address/api/health" 2>/dev/null)" &&
-    [[ "$health" == '{"app":"ocr-editor"}' ]]
+    ruby -rjson -e '
+      health = JSON.parse(STDIN.read)
+      exit(health.is_a?(Hash) && health["app"] == "ocr-editor")
+    ' <<< "$health" 2>/dev/null
 }
 
 editor_ready() {

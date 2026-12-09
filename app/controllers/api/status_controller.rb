@@ -1,7 +1,7 @@
 module Api
   class StatusController < BaseController
     def health
-      render json: { app: "ocr-editor" }
+      render json: { app: "ocr-editor", version: MesaOcr::VERSION }
     end
 
     def options

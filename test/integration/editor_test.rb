@@ -7,9 +7,12 @@ class EditorTest < ActionDispatch::IntegrationTest
   setup { host! "127.0.0.1" }
 
   test "the web editor exposes a standalone manifest and service worker" do
+    version = Rails.root.join("VERSION").read.strip
+
     get root_path
     assert_response :success
     assert_select "link[rel=manifest][href=?]", pwa_manifest_path
+    assert_select "meta[name=application-version][content=?]", version
     assert_select "script[type=importmap]"
     assert_select "button#export-open:not([disabled])", text: "Exportar .md"
     assert_select "dialog#export-dialog button", text: "Cancelar"
@@ -23,6 +26,7 @@ class EditorTest < ActionDispatch::IntegrationTest
     get pwa_manifest_path
     assert_equal "application/manifest+json", response.media_type
     manifest = JSON.parse(response.body)
+    assert_equal version, manifest.fetch("version")
     assert_equal "standalone", manifest.fetch("display")
     assert_equal root_path, manifest.fetch("start_url")
     manifest.fetch("icons").each do |icon|
@@ -34,12 +38,19 @@ class EditorTest < ActionDispatch::IntegrationTest
     get pwa_service_worker_path
     assert_response :success
     assert_match(/javascript/, response.media_type)
+    assert_includes response.body, %(const version = "#{version}";)
+    assert_includes response.body, '`${cachePrefix}v${version}-${stylesheet}`'
     assert_includes response.body, pwa_offline_path
     assert_includes response.headers.fetch("Cache-Control"), "no-store"
 
     get pwa_offline_path
     assert_response :success
+    assert_select "meta[name=application-version][content=?]", version
     assert_select "h1", "El servidor local no está disponible"
+
+    get api_health_path
+    assert_response :success
+    assert_equal({ "app" => "ocr-editor", "version" => version }, response.parsed_body)
   end
 
   test "OCR recognizes only the selected text or title and leaves the transcription as a draft" do
@@ -400,6 +411,7 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_equal ["cancelled", 1, 3], task.reload.values_at(:status, :processed, :total)
     get admin_path, params: { status: "cancelled" }
     assert_response :success
+    assert_select "small", text: "Mesa OCR v#{Rails.root.join('VERSION').read.strip}"
     assert_select ".admin-job .state-label", text: "Cancelado"
     get admin_path, params: { status: "cancelled", locale: "en" }
     assert_response :success

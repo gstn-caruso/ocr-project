@@ -77,3 +77,18 @@ La aplicación usa Rails 8.1, SQLite y Active Storage. Después de correr `bin/s
 bin/rails test
 bin/rails zeitwerk:check
 ```
+
+### Commits y versiones
+
+Activá el hook local una vez por clon. GitHub Actions también valida los commits y el título de cada pull request hacia `main`.
+
+```bash
+git config --local core.hooksPath .githooks
+git commit -m "fix(ocr): corrige el orden de lectura"
+```
+
+El formato es `tipo(alcance): descripción`, con alcance opcional. `fix` y `perf` incrementan el parche, `feat` incrementa la versión menor y `!` o un pie `BREAKING CHANGE:` incrementan la mayor. Otros tipos, como `docs`, `test` y `chore`, se incluyen en el historial y esperan a la siguiente publicación. Si entran varios cambios juntos en `main`, se aplica el incremento más alto. [Conventional Commits](https://www.conventionalcommits.org/es/v1.0.0/), [SemVer](https://semver.org/lang/es/)
+
+GitHub Actions publica la versión de [`VERSION`](VERSION) como primera etiqueta. En los siguientes pushes a `main`, si hay cambios que requieren una publicación, actualiza ese archivo, crea una etiqueta `vX.Y.Z` en el mismo commit y publica las notas en GitHub Releases.
+
+`VERSION` se incluye en la imagen de Docker y se usa en Rails, el panel de administración, `/api/health`, el manifiesto, el caché de la PWA y `bin/ocr-editor --version`.
