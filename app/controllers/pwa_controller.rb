@@ -4,7 +4,7 @@ class PwaController < ApplicationController
   def manifest
     render json: {
       id: root_path, start_url: root_path, scope: root_path,
-      name: "Mesa OCR", short_name: "Mesa OCR", lang: "es-AR",
+      name: "Mesa OCR", short_name: "Mesa OCR", lang: "es-AR", version: MesaOcr::VERSION,
       description: "Editor local de PDF con zonas editables y exportación a Markdown.",
       display: "standalone", background_color: "#f6f7fb", theme_color: "#ffffff",
       icons: [

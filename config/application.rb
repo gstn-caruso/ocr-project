@@ -12,6 +12,8 @@ require "rails/test_unit/railtie"
 Bundler.require(*Rails.groups)
 
 module MesaOcr
+  VERSION = File.read(File.expand_path("../VERSION", __dir__)).strip.freeze
+
   class Application < Rails::Application
     config.load_defaults 8.1
     config.i18n.available_locales = [:"es-AR", :en]
