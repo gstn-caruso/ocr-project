@@ -5,7 +5,7 @@ class DetectPagesJob < ApplicationJob
       project = Project.running.first
       return unless project
 
-      number, generation = project.next_detection
+      number, generation = project.start_detection
       if number
         proposals, failure = detect(project, number)
         project.finish_detection(number, generation, proposals: proposals, error: failure)

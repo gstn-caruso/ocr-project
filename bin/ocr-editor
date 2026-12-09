@@ -38,14 +38,59 @@ open_window() {
   fi
 }
 
+start_local_queue() {
+  local PATH="$PATH:$PWD/vendor/valkey/bin"
+  local server cli
+  if command -v redis-server >/dev/null && command -v redis-cli >/dev/null; then
+    server=redis-server
+    cli=redis-cli
+  elif command -v valkey-server >/dev/null && command -v valkey-cli >/dev/null; then
+    server=valkey-server
+    cli=valkey-cli
+  else
+    echo "Instalá Redis 7+ o Valkey 7.2+, o configurá REDIS_URL para la cola de Sidekiq." >&2
+    return 1
+  fi
+
+  local socket="$data_dir/queue.sock"
+  mkdir -p "$data_dir/redis"
+  (
+    flock 9
+    if ! "$cli" -s "$socket" ping >/dev/null 2>&1; then
+      "$server" --port 0 --unixsocket "$socket" --unixsocketperm 700 \
+        --appendonly yes --dir "$data_dir/redis" --daemonize yes \
+        --pidfile "$data_dir/redis/redis.pid" --logfile "$data_dir/redis.log" 9>&-
+      for attempt in {1..40}; do
+        if "$cli" -s "$socket" ping >/dev/null 2>&1; then return; fi
+        sleep 0.05
+      done
+      echo "No se pudo iniciar la cola local. Revisá $data_dir/redis.log." >&2
+      return 1
+    fi
+  ) 9>"$data_dir/.redis.lock"
+}
+
+start_worker() {
+  if flock -n "$data_dir/.sidekiq.lock" true; then
+    "${detach[@]}" flock -n "$data_dir/.sidekiq.lock" bundle exec sidekiq -C config/sidekiq.yml \
+      < /dev/null >>"$data_dir/sidekiq.log" 2>&1 &
+  fi
+}
+
+data_dir="${OCR_DATA_DIR:-projects}"
+mkdir -p "$data_dir"
+data_dir="$(cd "$data_dir" && pwd)"
+export OCR_DATA_DIR="$data_dir"
+if [[ -z "${REDIS_URL:-}" ]]; then
+  start_local_queue
+fi
+start_worker
+
 server=(bin/rails server -b 127.0.0.1 -p "$port")
 if [[ "${OCR_NO_WINDOW:-0}" == 1 ]]; then
   exec "${server[@]}"
 fi
 
-data_dir="${OCR_DATA_DIR:-projects}"
-mkdir -p "$data_dir"
-data_dir="$(cd "$data_dir" && pwd)"
 if ! editor_ready; then
   if editor_running; then
     echo "La versión anterior de Mesa OCR ocupa $address. Cerrala para usar ese puerto o elegí otro con OCR_PORT." >&2

@@ -54,10 +54,14 @@ module OCR
       end
 
       crop = self.class.crop(image, zone.fetch("box"))
+      [self.class.recognize_crop(crop, language: language, dpi: dpi, code: code), "ocr"]
+    end
+
+    def self.recognize_crop(crop, language:, dpi:, code: false)
       output = OCR.run("tesseract", "stdin", "stdout", *OCR.tesseract_model_options(language), "-l", language, "--dpi", dpi.to_s,
         "--psm", "6", "-c", "preserve_interword_spaces=#{code ? 1 : 0}", input: crop)
       clean = output.force_encoding(Encoding::UTF_8).scrub
-      [code ? clean.rstrip : clean.strip, "ocr"]
+      code ? clean.rstrip : clean.strip
     end
   end
 end

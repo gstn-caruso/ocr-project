@@ -14,8 +14,29 @@ module Api
         raise OCR::Error, "Confirmá la cantidad de páginas pendientes para exportar."
       end
 
-      markdown = OCR::Markdown.new(project, language: language, ignored: ignored, force_ocr: payload["force_ocr"] == true)
-      render json: markdown.export(confirmed_unreviewed: confirmed_unreviewed, page_numbers: selected_pages), status: :created
+      task = project.with_lock do
+        if project.ocr_tasks.pending.exists?(kind: "export")
+          raise OCR::Conflict, "Ya hay una exportación en curso para este proyecto."
+        end
+
+        pages = selected_pages
+        if pages || !confirmed_unreviewed.nil?
+          pages ||= (1..project.total).to_a
+          project.check_unreviewed_count!(confirmed_unreviewed || 0, page_numbers: pages)
+        else
+          pages = project.pages.where(approved: true).order(:number).pluck(:number)
+        end
+        raise OCR::Error, "Aprobá al menos una página antes de exportar." if pages.empty?
+
+        key = "#{Time.current.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
+        project.ocr_tasks.create!(kind: "export", total: pages.length, settings: {
+          language: language, ignored: ignored, force_ocr: payload["force_ocr"] == true,
+          verify_ocr: payload["verify_ocr"] == true,
+          confirmed_unreviewed: confirmed_unreviewed || 0, page_numbers: pages, key: key
+        })
+      end
+      task.enqueue
+      render json: task.summary, status: :accepted
     end
 
     def show

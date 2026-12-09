@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_08_165042) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_09_192500) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.string "name", null: false
     t.string "record_type", null: false
@@ -37,6 +37,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_165042) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "ocr_tasks", force: :cascade do |t|
+    t.integer "project_id"
+    t.string "kind", null: false
+    t.string "status", default: "queued", null: false
+    t.string "phase"
+    t.integer "page_number"
+    t.string "zone_id"
+    t.integer "processed", default: 0, null: false
+    t.integer "total", default: 1, null: false
+    t.json "settings", null: false
+    t.json "result"
+    t.text "error"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["project_id", "kind", "page_number", "zone_id"], name: "idx_on_project_id_kind_page_number_zone_id_1ea681cdfb"
+    t.index ["project_id"], name: "index_ocr_tasks_on_project_id"
+    t.index ["status"], name: "index_ocr_tasks_on_status"
   end
 
   create_table "page_examples", force: :cascade do |t|
@@ -79,6 +98,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_165042) do
 
   add_foreign_key "active_storage_attachments", "active_storage_blobs", column: "blob_id"
   add_foreign_key "active_storage_variant_records", "active_storage_blobs", column: "blob_id"
+  add_foreign_key "ocr_tasks", "projects"
   add_foreign_key "page_examples", "projects"
   add_foreign_key "pages", "projects"
 end

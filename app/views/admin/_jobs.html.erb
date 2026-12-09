@@ -1,0 +1,100 @@
+<section class="admin-queue" aria-labelledby="queue-heading">
+  <div>
+    <h2 id="queue-heading"><%= t("admin.technology") %></h2>
+    <% if @queue[:connected] %>
+      <p class="state-label" data-status="<%= @queue[:workers].positive? ? "approved" : "attention" %>">
+        <%= t(@queue[:workers].positive? ? "admin.connected" : "admin.disconnected") %>
+      </p>
+    <% else %>
+      <p class="state-label" data-status="error"><%= t("admin.redis_unavailable") %></p>
+    <% end %>
+  </div>
+  <% if @queue[:connected] %>
+    <dl>
+      <div><dt><%= t("admin.workers") %></dt><dd><%= @queue[:workers] %></dd></div>
+      <div><dt><%= t("admin.busy") %></dt><dd><%= @queue[:busy] %></dd></div>
+      <div><dt><%= t("admin.in_redis") %></dt><dd><%= @queue[:queued] %></dd></div>
+    </dl>
+  <% end %>
+</section>
+
+<dl class="admin-counts" aria-label="<%= t("admin.counts") %>">
+  <% @statuses.each do |value, label| %>
+    <div>
+      <dt class="state-label" data-status="<%= job_color(value) %>"><%= label %></dt>
+      <dd><%= @counts.fetch(value, 0) %></dd>
+    </div>
+  <% end %>
+</dl>
+
+<section class="admin-jobs" aria-labelledby="jobs-heading">
+  <h2 id="jobs-heading"><%= t("admin.jobs") %></h2>
+  <% if @jobs.empty? %>
+    <p class="hint"><%= t("admin.empty") %></p>
+  <% end %>
+  <% @jobs.each do |task| %>
+    <article class="job-row admin-job">
+      <div>
+        <div class="job-heading">
+          <h3><%= @kinds.fetch(task.kind, task.kind) %></h3>
+          <span class="state-label" data-status="<%= job_color(task.status) %>"><%= @statuses.fetch(task.status, task.status) %></span>
+        </div>
+        <p class="hint">
+          <%= task.project&.name || task.settings["filename"] %>
+          <% if task.page_number %> · <%= t("admin.page", number: task.page_number) %><% end %>
+        </p>
+        <time class="small muted" datetime="<%= task.created_at.iso8601 %>"><%= format_job_time(task.created_at) %></time>
+      </div>
+      <div class="admin-job-progress">
+        <% if task.status == "running" && job_phase(task) %>
+          <p class="hint"><%= job_phase(task) %></p>
+        <% end %>
+        <% if %w[detect export].include?(task.kind) && task.total.positive? %>
+          <label>
+            <span class="small muted"><%= t("admin.progress", processed: task.processed, count: task.total) %></span>
+            <progress value="<%= task.processed %>" max="<%= task.total %>"></progress>
+          </label>
+        <% end %>
+        <% if task.error %><p class="hint admin-task-error"><%= task.error %></p><% end %>
+        <% if task.result.to_h["failed_pages"].present? %>
+          <p class="hint admin-task-error"><%= t("admin.failures", pages: task.result.fetch("failed_pages").join(", ")) %></p>
+        <% end %>
+        <% if task.result.to_h.key?("changed") %>
+          <p class="hint"><%= t("admin.changed", count: task.result["changed"]) %></p>
+        <% end %>
+        <%= render "verification", task: task %>
+      </div>
+      <div class="actions admin-job-actions">
+        <% if task.project %>
+          <%= link_to t("admin.open_project"), root_path(anchor: task.project.fingerprint), class: "button" %>
+        <% end %>
+        <% if task.kind == "export" && task.result.to_h.key?("key") %>
+          <%= link_to t("admin.download"), download_export_api_project_path(task.project, key: task.result.fetch("key")),
+            class: "button", download: task.result.fetch("filename") %>
+        <% end %>
+        <% if task.kind == "detect" && %w[running queued paused].include?(task.status) %>
+          <%= form_with url: queue_api_project_path(task.project, locale: I18n.locale), class: "actions" do %>
+            <% action = task.status == "paused" ? "resume" : "pause" %>
+            <button type="submit" name="action" value="<%= action %>" data-job-action="<%= task.id %>-<%= action %>">
+              <%= t(action == "resume" ? "admin.resume" : "admin.pause") %>
+            </button>
+            <button type="submit" name="action" value="cancel" data-job-action="<%= task.id %>-cancel"><%= t("admin.cancel") %></button>
+          <% end %>
+        <% end %>
+      </div>
+    </article>
+  <% end %>
+  <% if @page > 1 || @more_jobs %>
+    <nav class="actions" aria-label="<%= t("admin.pagination") %>">
+      <% if @page > 1 %>
+        <%= link_to t("admin.previous"), admin_path(@filters.to_h.merge(page: @page - 1)),
+          class: "button", data: { action: "admin#paginate", page: @page - 1 } %>
+      <% end %>
+      <span class="hint"><%= t("admin.page", number: @page) %></span>
+      <% if @more_jobs %>
+        <%= link_to t("admin.next"), admin_path(@filters.to_h.merge(page: @page + 1)),
+          class: "button", data: { action: "admin#paginate", page: @page + 1 } %>
+      <% end %>
+    </nav>
+  <% end %>
+</section>

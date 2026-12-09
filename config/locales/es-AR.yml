@@ -1,0 +1,123 @@
+es-AR:
+  admin:
+    title: Administración
+    description: Cola y progreso de los trabajos de todos los proyectos.
+    back: Volver al editor
+    refresh: Actualizar
+    filter: Filtrar
+    type: Tipo
+    state: Estado
+    all: Todos
+    language: Idioma
+    technology: Sidekiq
+    connected: Workers conectados
+    disconnected: Sin workers conectados
+    redis_unavailable: Redis no está disponible
+    workers: Workers
+    busy: Ocupados
+    in_redis: En Redis
+    counts: Trabajos por estado
+    jobs: Trabajos
+    empty: No hay trabajos con estos filtros.
+    open_project: Abrir proyecto
+    download: Descargar .md
+    pause: Pausar
+    resume: Reanudar
+    cancel: Cancelar
+    pagination: Páginas de trabajos
+    previous: Anterior
+    next: Siguiente
+    page: Página %{number}
+    datetime_format: '%d/%m/%Y %H:%M %Z'
+    failures: Error en páginas %{pages}
+    changed: 'Páginas actualizadas: %{count}'
+    progress:
+      one: '%{processed} de %{count} página'
+      other: '%{processed} de %{count} páginas'
+    verification:
+      checked:
+        one: GLM-OCR verificó %{count} zona
+        other: GLM-OCR verificó %{count} zonas
+      differences:
+        one: '%{count} diferencia'
+        other: '%{count} diferencias'
+      report: '%{checked}, con %{differences} y %{unavailable} sin verificar.'
+      affected_pages: Diferencias en páginas %{pages}
+      samples: Ver ejemplos de diferencias
+      matches: GLM-OCR coincide con Tesseract.
+      mismatches: GLM-OCR encontró diferencias con Tesseract.
+      read_both: Ver las dos lecturas
+      compare_matches: Las lecturas coinciden.
+      compare_mismatches: Las lecturas difieren.
+      no_text: Sin texto
+      error: GLM-OCR no pudo verificar la zona. %{reason}
+    client:
+      refresh_failed: No se pudo actualizar el panel. Se volverá a intentar.
+      action_failed: No se pudo cambiar el estado de la detección.
+  jobs:
+    kinds:
+      import: Importación de PDF
+      detect: Detección de zonas
+      recognize: OCR de una zona
+      compare: Comparación de OCR
+      export: Exportación Markdown
+      apply_examples: Aplicar ejemplos
+    statuses:
+      queued: En cola
+      running: En curso
+      paused: En pausa
+      completed: Completado
+      failed: Con errores
+      cancelled: Cancelado
+    phases:
+      detecting: Detectando la página %{page}
+      verifying: Verificando con GLM-OCR
+      rendering: Generando el Markdown
+      preparing: Preparando las páginas
+      recognizing: Reconociendo con Tesseract
+      comparing: Comparando las lecturas
+      importing: Preparando el PDF
+      applying_examples: Buscando zonas similares
+    errors:
+      unavailable: La cola de trabajos no está disponible. Volvé a intentarlo.
+      missing_input: Ya no están disponibles los datos de este trabajo.
+      interrupted: El trabajo se interrumpió. Volvé a intentarlo.
+      unknown_kind: Tipo de trabajo desconocido.
+      empty_ocr: No se reconoció texto en la zona.
+      importing: No se pudo importar el PDF.
+      ollama_incomplete: Ollama devolvió una transcripción incompleta. Probá con un recorte más chico.
+      ollama_missing_model: Ollama necesita el modelo local %{model}.
+      ollama_vision_model: El modelo de Ollama %{model} necesita admitir imágenes.
+      ollama_http: Ollama rechazó la solicitud (HTTP %{code}).
+      ollama_invalid: Ollama devolvió una respuesta inválida.
+      ollama_timeout: Ollama tardó demasiado en responder. Volvé a intentarlo con un recorte más chico.
+      ollama_offline: No se pudo conectar con Ollama local. Comprobá que esté iniciado en el puerto 11434.
+    editor:
+      verify_export: Verificar el texto de Tesseract con GLM-OCR
+      import_running: Preparando %{file}…
+      import_queued: '%{file} está en cola…'
+      examples_queued: Aplicación de ejemplos en cola…
+      examples_running: Aplicando ejemplos…
+      examples_completed: 'Páginas actualizadas en el último trabajo: %{count}.'
+      verifying: Verificando…
+      recognizing: Reconociendo…
+      recognition_queued: OCR en cola…
+      recognize: Rehacer OCR
+      verification_running: Contrastando el texto con GLM-OCR…
+      recognition_running: Reconociendo esta zona…
+      recognition_waiting: Esperando el inicio del OCR…
+      export_checking: Verificando con GLM-OCR · %{processed} de %{total} páginas procesadas
+      export_report: GLM-OCR · %{checked} verificadas · %{differences} diferencias · %{unavailable} sin verificar
+      compare: Comparar con Ollama
+      comparison_running: Comparando las lecturas…
+      comparison_queued: Comparación en cola…
+      comparison_empty: Sin texto reconocido en ambas lecturas.
+      comparison_match: Las lecturas coinciden.
+      comparison_mismatch: Las lecturas difieren. Revisalas con el recorte.
+      use_ollama: Usar texto de Ollama
+      empty_reading: Sin texto reconocido
+      export_completed: Markdown guardado
+      export_queued: Exportación en cola
+      export_preparing: Preparando las páginas para exportar…
+      export_prepared: '%{processed} de %{total} páginas preparadas'
+      export_processed: '%{processed} de %{total} páginas procesadas'

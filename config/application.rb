@@ -14,6 +14,9 @@ Bundler.require(*Rails.groups)
 module MesaOcr
   class Application < Rails::Application
     config.load_defaults 8.1
+    config.i18n.available_locales = [:"es-AR", :en]
+    config.i18n.default_locale = :"es-AR"
+    config.i18n.fallbacks = [:en]
     config.autoload_lib(ignore: %w[assets tasks])
     Rails.autoloaders.each { |loader| loader.inflector.inflect("ocr" => "OCR", "pdf" => "PDF") }
 
@@ -26,7 +29,7 @@ module MesaOcr
     config.active_storage.draw_routes = false
     config.active_storage.variant_processor = :disabled
     config.active_storage.touch_attachment_records = false
-    config.active_job.queue_adapter = :async
+    config.active_job.queue_adapter = :sidekiq
     config.generators.system_tests = nil
   end
 end

@@ -5,7 +5,9 @@ class Page < ApplicationRecord
     {
       "number" => number, "zones" => zones_in_reading_order, "deleted" => deleted_boxes, "revision" => revision,
       "detected" => detected, "approved" => approved, "error" => error, "manual_order" => manual_order,
-      "queued" => project.detection_queue.include?(number), "needs_review" => needs_review?
+      "queued" => project.detection_queue.include?(number), "needs_review" => needs_review?,
+      "ocr_tasks" => project.ocr_tasks.where(kind: %w[recognize compare], page_number: number, zone_id: zones.pluck("id"))
+        .order(id: :desc).to_a.uniq { |task| [task.zone_id, task.kind] }.map(&:summary)
     }
   end
 
@@ -82,24 +84,44 @@ class Page < ApplicationRecord
     end
   end
 
-  def recognize_text(expected_revision, id, language)
+  def recognition_zone(expected_revision, id, language)
     check_revision!(revision, expected_revision)
-    zone = zones.find { |entry| entry["id"] == id }
-    raise ActiveRecord::RecordNotFound, "La zona ya no existe." unless zone
-    unless %w[title text].include?(zone["kind"])
-      raise OCR::Error, "Elegí una zona de texto o título para hacer OCR."
+    zone = find_zone(id)
+    unless OCR::RECOGNIZABLE_KINDS.include?(zone["kind"])
+      raise OCR::Error, "Elegí una zona de texto, título o código para hacer OCR."
     end
 
     OCR.validate_language!(language)
-    dpi = OCR::PDF::OCR_DPI
-    text = project.with_pdf do |pdf|
-      image = pdf.render(number, dpi: dpi)
-      pdf.text(number, zone, image, language: language, dpi: dpi, force_ocr: true).first
-    end
-    check_revision!(reload.revision, expected_revision)
-    raise OCR::Error, "No se reconoció texto en la zona." if text.blank?
+    zone.slice("id", "kind", "box", "text")
+  end
 
-    text
+  def recognize_text(zone, language, verify: false)
+    check_recognition_zone!(zone)
+    crop = crop_for_ocr(zone)
+    code = zone.fetch("kind") == "code"
+    text = OCR::PDF.recognize_crop(crop, language: language, dpi: OCR::PDF::OCR_DPI, code: code)
+    verification = if verify
+      yield if block_given?
+      OCR::Verification.new.check(crop, text, code: code)
+    end
+    reload
+    check_recognition_zone!(zone)
+    if text.blank? && verification.to_h["ollama"].blank?
+      raise OCR::Error, verification.to_h["error"] || I18n.t("jobs.errors.empty_ocr")
+    end
+
+    { text: text, zone: zone, verification: verification }.compact
+  end
+
+  def compare_recognition(zone, language, model:)
+    check_recognition_zone!(zone)
+    code = zone.fetch("kind") == "code"
+    crop = crop_for_ocr(zone)
+    text = OCR::PDF.recognize_crop(crop, language: language, dpi: OCR::PDF::OCR_DPI, code: code)
+    result = OCR::Verification.new(model: model).compare(crop, text, code: code)
+    reload
+    check_recognition_zone!(zone)
+    result.merge("zone" => zone)
   end
 
   def cache_text(original, text, source, settings)
@@ -147,6 +169,24 @@ class Page < ApplicationRecord
   end
 
   private
+
+  def crop_for_ocr(zone)
+    project.with_pdf do |pdf|
+      OCR::PDF.crop(pdf.render(number, dpi: OCR::PDF::OCR_DPI), zone.fetch("box"))
+    end
+  end
+
+  def check_recognition_zone!(zone)
+    current = find_zone(zone.fetch("id"))
+    return if current.slice("id", "kind", "box", "text") == zone
+
+    raise OCR::Conflict, "La zona cambió durante el OCR. Volvé a iniciar el reconocimiento."
+  end
+
+  def find_zone(id)
+    zones.find { |entry| entry["id"] == id } ||
+      raise(ActiveRecord::RecordNotFound, "La zona ya no existe.")
+  end
 
   def edit(expected_revision)
     project.with_lock do

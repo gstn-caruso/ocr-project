@@ -1,0 +1,4 @@
+<dl class="admin-readings">
+  <div><dt>Tesseract</dt><dd><%= reading.fetch("tesseract").presence || t("admin.verification.no_text") %></dd></div>
+  <div><dt><%= reading.fetch("model", "GLM-OCR") %></dt><dd><%= reading.fetch("ollama").presence || t("admin.verification.no_text") %></dd></div>
+</dl>

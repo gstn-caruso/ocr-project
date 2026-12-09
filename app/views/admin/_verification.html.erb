@@ -1,0 +1,41 @@
+<% verification = task.result.to_h["verification"] %>
+<% if verification %>
+  <% if verification.key?("checked") %>
+    <% checked = t("admin.verification.checked", count: verification.fetch("checked")) %>
+    <% differences = t("admin.verification.differences", count: verification.fetch("differences")) %>
+    <p class="hint">
+      <%= t("admin.verification.report", checked: checked, differences: differences, unavailable: verification.fetch("unavailable")) %>
+    </p>
+    <% if verification.fetch("pages_with_differences", []).any? %>
+      <p class="hint"><%= t("admin.verification.affected_pages", pages: verification.fetch("pages_with_differences").join(", ")) %></p>
+    <% end %>
+    <% if verification["error"] %>
+      <p class="hint admin-task-error"><%= verification["error"] %></p>
+    <% end %>
+    <% if verification.fetch("samples", []).any? %>
+      <details data-job-detail="<%= task.id %>">
+        <summary><%= t("admin.verification.samples") %></summary>
+        <% verification.fetch("samples").each do |sample| %>
+          <h4><%= t("admin.page", number: sample.fetch("page")) %></h4>
+          <%= render "readings", reading: sample %>
+        <% end %>
+      </details>
+    <% end %>
+  <% elsif verification["error"] %>
+    <p class="hint admin-task-error"><%= t("admin.verification.error", reason: verification.fetch("error")) %></p>
+  <% else %>
+    <p class="hint"><%= t(verification["agreement"] ? "admin.verification.matches" : "admin.verification.mismatches") %></p>
+    <% unless verification["agreement"] %>
+      <details data-job-detail="<%= task.id %>">
+        <summary><%= t("admin.verification.read_both") %></summary>
+        <%= render "readings", reading: verification %>
+      </details>
+    <% end %>
+  <% end %>
+<% elsif task.kind == "compare" && task.status == "completed" %>
+  <p class="hint"><%= t(task.result["agreement"] ? "admin.verification.compare_matches" : "admin.verification.compare_mismatches") %></p>
+  <details data-job-detail="<%= task.id %>">
+    <summary><%= t("admin.verification.read_both") %></summary>
+    <%= render "readings", reading: task.result %>
+  </details>
+<% end %>

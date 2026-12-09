@@ -1,6 +1,7 @@
 require "test_helper"
 
 class EditorTest < ActionDispatch::IntegrationTest
+  include ActiveJob::TestHelper
   include PdfTestFile
 
   setup { host! "127.0.0.1" }
@@ -17,6 +18,7 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select "#export-range-fields[hidden] input#export-range[disabled]"
     assert_select "#export-categories legend", text: "Categorías para incluir"
     assert_select "#zone-ocr[hidden] button#zone-ocr-run", text: "Rehacer OCR"
+    assert_select "#zone-ocr[hidden] button#zone-ocr-compare", text: "Comparar con Ollama"
 
     get pwa_manifest_path
     assert_equal "application/manifest+json", response.media_type
@@ -61,18 +63,28 @@ class EditorTest < ActionDispatch::IntegrationTest
       post url, params: settings.merge(id: "figure"), as: :json
       assert_response :unprocessable_content
       post url, params: settings.merge(id: "empty"), as: :json
-      assert_response :unprocessable_content
+      assert_response :accepted
+      failure = finish_ocr_task(project, status: "failed")
+      assert_equal "No se reconoció texto en la zona.", failure.fetch("error")
 
       post url, params: settings, as: :json
-      assert_response :success
-      recognized = response.parsed_body.fetch("text")
+      assert_response :accepted
+      queued = response.parsed_body
+      assert_equal "queued", queued.fetch("status")
+      get api_project_page_path(project, 1)
+      assert_includes response.parsed_body.fetch("ocr_tasks"), queued
+      assert_no_enqueued_jobs only: RunOcrTaskJob do
+        post url, params: settings, as: :json
+      end
+      assert_equal queued.fetch("id"), response.parsed_body.fetch("id")
+      recognized = finish_ocr_task(project).fetch("result").fetch("text")
       assert_match(/Mesa OCR prueba/i, recognized)
       assert_equal [title, empty, figure], first.reload.zones
       assert_equal 4, first.revision
 
       post recognize_api_project_page_path(project, 2), params: settings.merge(revision: 2, id: "body"), as: :json
-      assert_response :success
-      assert_match(/Segunda pagina/i, response.parsed_body.fetch("text"))
+      assert_response :accepted
+      assert_match(/Segunda pagina/i, finish_ocr_task(project).fetch("result").fetch("text"))
 
       put text_api_project_page_path(project, 1), params: { revision: 4, id: "title", text: recognized }, as: :json
       assert_response :success
@@ -81,22 +93,62 @@ class EditorTest < ActionDispatch::IntegrationTest
     end
   end
 
+  test "Ollama comparison queues separately from ordinary recognition" do
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Comparación OCR.pdf")
+      zone = { "id" => "snippet", "kind" => "code", "box" => [0.06, 0.1, 0.92, 0.24], "text" => "Texto guardado" }
+      page = project.pages.create!(number: 1, revision: 4, approved: true, zones: [zone])
+      url = recognize_api_project_page_path(project, 1)
+      settings = { revision: 4, id: "snippet", language: OCR.languages.first }
+
+      post url, params: settings, as: :json
+      assert_response :accepted
+      recognition = response.parsed_body
+
+      assert_no_enqueued_jobs only: RunOcrTaskJob do
+        post url, params: settings.merge(compare: true, model: "no-configurado"), as: :json
+      end
+      assert_response :unprocessable_content
+
+      assert_enqueued_jobs 1, only: RunOcrTaskJob do
+        post url, params: settings.merge(compare: true, model: "glm-ocr:q8_0"), as: :json
+      end
+      assert_response :accepted
+      comparison = response.parsed_body
+      assert_equal "compare", comparison.fetch("kind")
+      assert_equal "glm-ocr:q8_0", project.ocr_tasks.find(comparison.fetch("id")).settings.fetch("model")
+      assert_no_enqueued_jobs only: RunOcrTaskJob do
+        post url, params: settings.merge(compare: true), as: :json
+      end
+      assert_equal comparison.fetch("id"), response.parsed_body.fetch("id")
+
+      get api_project_page_path(project, 1)
+      assert_equal [comparison, recognition], response.parsed_body.fetch("ocr_tasks")
+      assert_equal [zone], page.reload.zones
+      assert page.approved?
+    end
+  end
+
   test "a PDF can be imported, edited, reviewed, exported and deleted" do
     with_pdf do |file|
       upload = Rack::Test::UploadedFile.new(file.path, "application/pdf", original_filename: "Guía de prueba.pdf")
-      assert_difference "Project.count" do
+      assert_no_difference "Project.count" do
         post api_projects_path, params: { pdf: upload }
       end
-      assert_response :created
-      fingerprint = response.parsed_body.fetch("id")
+      assert_response :accepted
+      assert_equal "queued", response.parsed_body.fetch("status")
+      fingerprint = nil
+      assert_difference "Project.count" do
+        fingerprint = finish_import
+      end
 
       assert_no_difference "Project.count" do
         file.rewind
         post api_projects_path, params: file.read,
           headers: { "CONTENT_TYPE" => "application/pdf", "X-Pdf-Name" => "Otra%20copia.pdf" }
+        assert_response :accepted
+        assert_equal fingerprint, finish_import
       end
-      assert_response :created
-      assert_equal fingerprint, response.parsed_body.fetch("id")
 
       get image_api_project_page_path(fingerprint, 2)
       assert_response :success
@@ -126,8 +178,8 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal 1, response.parsed_body.fetch("examples")
 
       post export_api_project_path(fingerprint), params: { language: OCR.languages.first, ignored: [] }, as: :json
-      assert_response :created
-      export = response.parsed_body
+      assert_response :accepted
+      export = finish_ocr_task(fingerprint).fetch("result")
       assert_includes export.fetch("markdown"), "# Transcripción manual"
       get "/api/projects/#{fingerprint}/exports/#{export.fetch('key')}/download"
       assert_response :success
@@ -182,8 +234,16 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal [2], project.pages.where(approved: true).pluck(:number)
 
       post export_api_project_path(project), params: settings.merge(confirmed_unreviewed: 1), as: :json
-      assert_response :created
-      export = response.parsed_body
+      assert_response :accepted
+      queued = response.parsed_body
+      assert_equal "queued", queued.fetch("status")
+      assert_equal [2], project.pages.where(approved: true).pluck(:number)
+      get api_project_path(project)
+      assert_equal [queued], response.parsed_body.fetch("exports")
+      task = finish_ocr_task(project, id: queued.fetch("id"))
+      assert_equal 2, task.fetch("processed")
+      assert_equal 2, task.fetch("total")
+      export = task.fetch("result")
       markdown = File.read(export.fetch("path"))
       assert_equal 2, export.fetch("pages")
       assert_match(/\AMesa OCR[^\n]*\n\nTranscripción revisada\n\z/i, markdown)
@@ -216,8 +276,8 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_empty project.pages
 
       post export_api_project_path(project), params: settings.merge(page_numbers: [2, 2]), as: :json
-      assert_response :created
-      export = response.parsed_body
+      assert_response :accepted
+      export = finish_ocr_task(project).fetch("result")
       assert_equal 1, export.fetch("pages")
       markdown = export.fetch("markdown")
       assert_match(/Segunda pagina/i, markdown)
@@ -261,9 +321,9 @@ class EditorTest < ActionDispatch::IntegrationTest
 
       post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [],
         confirmed_unreviewed: 2 }, as: :json
-      assert_response :created
+      assert_response :accepted
       expected_text = (expected_order + zones.reverse).pluck("text").join("\n\n") + "\n"
-      assert_equal expected_text, response.parsed_body.fetch("markdown")
+      assert_equal expected_text, finish_ocr_task(project).fetch("result").fetch("markdown")
       assert_equal expected_order.pluck("id"), project.page_at(1).zones.pluck("id")
     end
   end
@@ -288,6 +348,11 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal 3, project.page_at(2).revision
       assert_equal 1, project.page_examples.count
 
+      get api_project_path(fingerprint)
+      assert_response :success
+      assert_equal [1, 2], response.parsed_body.fetch("queued_pages")
+      assert_equal ["2"], response.parsed_body.fetch("index").keys
+
       file.rewind
       assert_no_difference "Project.count" do
         assert_equal project, OCR::ProjectImport.new(file, "Archivo anterior.pdf").call(legacy: state)
@@ -304,9 +369,61 @@ class EditorTest < ActionDispatch::IntegrationTest
 
       post queue_api_project_path(fingerprint), params: { action: "cancel" }, as: :json
       assert_response :success
+      assert_empty response.parsed_body.fetch("queued_pages")
       project.finish_detection(2, 4, proposals: [])
       assert_equal 3, project.page_at(2).revision
       assert_empty project.reload.detection_queue
     end
+  end
+
+  test "administration follows detection progress and cancellation across projects" do
+    project = Project.create!(fingerprint: "b" * 64, name: "Manual de prueba", total: 3)
+    post detect_api_project_path(project), params: { scope: "book", page: 2 }, as: :json
+    assert_response :accepted
+    task = project.ocr_tasks.find_by!(kind: "detect")
+    assert_equal ["queued", 0, 3], task.values_at(:status, :processed, :total)
+
+    number, generation = project.start_detection
+    assert_equal 2, number
+    assert_equal ["running", 2], task.reload.values_at(:status, :page_number)
+    project.finish_detection(number, generation, proposals: [])
+    get admin_jobs_path, params: { kind: "detect" }
+    assert_response :success
+    assert_select ".admin-job progress[value='1'][max='3']"
+    assert_select ".admin-job", text: /Manual de prueba/
+
+    post queue_api_project_path(project), params: { action: "pause" }, as: :json
+    assert_response :success
+    assert_equal "paused", task.reload.status
+    post queue_api_project_path(project), params: { action: "cancel" }, as: :json
+    assert_response :success
+    assert_equal ["cancelled", 1, 3], task.reload.values_at(:status, :processed, :total)
+    get admin_path, params: { status: "cancelled" }
+    assert_response :success
+    assert_select ".admin-job .state-label", text: "Cancelado"
+    get admin_path, params: { status: "cancelled", locale: "en" }
+    assert_response :success
+    assert_select "html[lang='en'] h1", "Administration"
+    assert_select ".admin-job .state-label", text: "Cancelled"
+    assert_select ".admin-job h3", text: "Region detection"
+  end
+
+  private
+
+  def finish_import
+    id = response.parsed_body.fetch("id")
+    perform_enqueued_jobs(only: RunOcrTaskJob)
+    get "/api/imports/#{id}"
+    assert_response :success
+    assert_equal "completed", response.parsed_body.fetch("status")
+    response.parsed_body.fetch("result").fetch("project_id")
+  end
+
+  def finish_ocr_task(project, id: response.parsed_body.fetch("id"), status: "completed")
+    perform_enqueued_jobs(only: RunOcrTaskJob)
+    get api_project_ocr_task_path(project, id)
+    assert_response :success
+    assert_equal status, response.parsed_body.fetch("status")
+    response.parsed_body
   end
 end

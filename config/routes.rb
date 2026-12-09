@@ -1,5 +1,7 @@
 Rails.application.routes.draw do
   root "editor#show"
+  get "admin" => "admin#show", as: :admin
+  get "admin/jobs" => "admin#jobs", as: :admin_jobs
   get "manifest" => "pwa#manifest", as: :pwa_manifest
   get "service-worker" => "pwa#service_worker", as: :pwa_service_worker
   get "offline" => "pwa#offline", as: :pwa_offline
@@ -8,6 +10,7 @@ Rails.application.routes.draw do
   namespace :api, defaults: { format: :json } do
     get :health, to: "status#health"
     get :options, to: "status#options"
+    get "imports/:id", to: "projects#import_status", constraints: { id: /[1-9]\d*/ }
 
     resources :projects, only: %i[index show create], constraints: { id: /[a-f0-9]{64}/ } do
       delete :destroy_many, on: :collection, path: ""
@@ -16,7 +19,8 @@ Rails.application.routes.draw do
       post :examples, on: :member, to: "examples#create"
       post :export, on: :member, to: "exports#create"
       get "exports/:key/download", on: :member, to: "exports#show",
-        constraints: { key: /\d{8}-\d{6}-[a-f0-9]{6}/ }
+        as: :download_export, constraints: { key: /\d{8}-\d{6}-[a-f0-9]{6}/ }
+      resources :ocr_tasks, path: "jobs", only: :show, constraints: { id: /[1-9]\d*/ }
 
       resources :pages, only: :show, constraints: { id: /[1-9]\d*/ } do
         put :approve_all, on: :collection

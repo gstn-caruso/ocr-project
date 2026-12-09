@@ -1,6 +1,7 @@
 class Project < ApplicationRecord
   has_many :pages, dependent: :delete_all
   has_many :page_examples, dependent: :delete_all
+  has_many :ocr_tasks, dependent: :delete_all
   has_one_attached :source_pdf
 
   validates :fingerprint, format: { with: /\A[a-f0-9]{64}\z/ }
@@ -17,7 +18,7 @@ class Project < ApplicationRecord
     status_counts = pages.group(:detected, :approved).count
     {
       id: fingerprint, name: name, total: total, last_page: last_page,
-      mode: mode, updated_at: updated_at.utc.iso8601, pending: detection_queue.length,
+      mode: mode, updated_at: updated_at.utc.iso8601, pending: detection_queue.length, queued_pages: detection_queue,
       detected: status_counts.sum { |(detected, _), count| detected ? count : 0 },
       reviewed: status_counts.sum { |(_, approved), count| approved ? count : 0 },
       errors: pages.where.not(error: nil).count, examples: page_examples.count
@@ -28,6 +29,10 @@ class Project < ApplicationRecord
     pages.select(:id, :number, :detected, :approved, :error, :zones).to_h do |page|
       [page.number.to_s, page.index_entry]
     end
+  end
+
+  def export_tasks
+    ocr_tasks.where(kind: "export").order(id: :desc).limit(20)
   end
 
   def page_at(number)
@@ -56,6 +61,11 @@ class Project < ApplicationRecord
       else raise OCR::Error, "Elegí las páginas que quieras detectar."
       end
       queue = detection_queue | numbers
+      if queue.any?
+        task = detection_task
+        task.update!(total: task.total + queue.length - detection_queue.length,
+          status: task.status == "running" ? "running" : "queued")
+      end
       update!(last_page: current, detection_queue: queue, mode: queue.empty? ? "idle" : "running",
         detection_priority_at: Time.current)
     end
@@ -65,10 +75,17 @@ class Project < ApplicationRecord
     with_lock do
       case action
       when "pause"
-        update!(mode: "paused") if detection_queue.any?
+        if detection_queue.any?
+          detection_task.update!(status: "paused")
+          update!(mode: "paused")
+        end
       when "resume"
-        update!(mode: "running", detection_priority_at: Time.current) if detection_queue.any?
+        if detection_queue.any?
+          detection_task.update!(status: "queued")
+          update!(mode: "running", detection_priority_at: Time.current)
+        end
       when "cancel"
+        detection_task.update!(status: "cancelled") if detection_queue.any?
         update!(mode: "idle", detection_queue: [], detection_generation: detection_generation + 1)
       else
         raise OCR::Error, "Acción desconocida."
@@ -78,6 +95,24 @@ class Project < ApplicationRecord
 
   def next_detection
     [detection_queue.include?(last_page) ? last_page : detection_queue.first, detection_generation]
+  end
+
+  def track_pending_detection
+    with_lock do
+      next if detection_queue.empty?
+
+      detection_task.update!(status: mode == "paused" ? "paused" : "queued", page_number: nil)
+    end
+  end
+
+  def start_detection
+    with_lock do
+      next unless mode == "running" && detection_queue.any?
+
+      number, generation = next_detection
+      detection_task.update!(status: "running", page_number: number)
+      [number, generation]
+    end
   end
 
   def finish_detection(number, generation, proposals: nil, error: nil)
@@ -155,10 +190,28 @@ class Project < ApplicationRecord
 
   private
 
+  def detection_task
+    ocr_tasks.active.find_by(kind: "detect") ||
+      ocr_tasks.create!(kind: "detect", total: detection_queue.length, settings: {})
+  end
+
   def store_detection(page, proposals, error)
+    was_queued = detection_queue.include?(page.number)
+    task = detection_task if was_queued
     page.record_detection(proposals, error)
     queue = detection_queue - [page.number]
     update!(detection_queue: queue, mode: queue.empty? ? "idle" : mode, updated_at: Time.current)
+    return unless task
+
+    failures = task.result.to_h.fetch("failed_pages", [])
+    failures += [page.number] if error
+    status = if queue.empty?
+      failures.empty? ? "completed" : "failed"
+    else
+      mode == "paused" ? "paused" : "queued"
+    end
+    task.update!(status: status, processed: task.processed + 1, page_number: nil,
+      result: { failed_pages: failures })
   end
 
   def validate_page!(number)

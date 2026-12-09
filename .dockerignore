@@ -1,0 +1,11 @@
+.bundle
+.env*
+.git
+config/master.key
+log
+models
+projects
+public/assets
+storage
+tmp
+vendor
