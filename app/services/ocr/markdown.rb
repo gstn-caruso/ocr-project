@@ -4,7 +4,7 @@ module OCR
   class Markdown
     DEFAULT_IGNORED = %w[header footer number ignore].freeze
     VISUAL = %w[figure formula].freeze
-    DPI = 300
+    DPI = PDF::OCR_DPI
 
     def initialize(project, language:, ignored:, force_ocr: false)
       @project = project

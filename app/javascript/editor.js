@@ -409,10 +409,21 @@ export function startEditor(root) {
     if (!state.dirty) ui["zone-text"].value = zone.text ?? "";
     ui["zone-up"].disabled = index === 0;
     ui["zone-down"].disabled = index === zones.length - 1;
-    ui["text-save"].disabled = !state.dirty;
+    ui["zone-ocr"].hidden = !["title", "text"].includes(zone.kind);
+    updateTranscriptionControls();
+  }
+
+  function updateTranscriptionControls() {
+    ui["zone-text"].readOnly = state.saving;
+    ui["zone-ocr-language"].disabled = state.saving;
+    ui["zone-ocr-run"].disabled = state.saving || state.dirty || !ui["zone-ocr-language"].value;
+    ui["text-save"].disabled = state.saving || !state.dirty;
+    ui["text-discard"].hidden = !state.dirty;
+    ui["text-discard"].disabled = state.saving;
   }
 
   function selectZone(id) {
+    if (state.saving) return false;
     if (state.dirty && id !== state.selected) {
       notice("Guardá la transcripción antes de seleccionar otra zona.", true);
       return false;
@@ -427,6 +438,7 @@ export function startEditor(root) {
     const id = state.project.id;
     const number = state.page.number;
     state.saving = true;
+    updateTranscriptionControls();
     try {
       const page = await send(`${pageUrl()}/${endpoint}`, "PUT", { revision: state.page.revision, ...values });
       if (state.project?.id !== id || state.page?.number !== number) return;
@@ -437,7 +449,12 @@ export function startEditor(root) {
     } catch (error) {
       notice(error.message, true);
       if (error.status === 409 && state.project?.id === id && state.page?.number === number) {
-        state.page = await api(pageUrl());
+        const latest = await api(pageUrl());
+        if (state.dirty && !latest.zones.some((zone) => zone.id === state.selected)) {
+          notice("La zona ya no existe. Podés copiar la transcripción o descartar los cambios.", true);
+        } else {
+          state.page = latest;
+        }
       }
     } finally {
       state.saving = false;
@@ -494,10 +511,44 @@ export function startEditor(root) {
   });
   listen(ui["zone-text"], "input", () => {
     state.dirty = true;
-    ui["text-save"].disabled = false;
+    updateTranscriptionControls();
   });
   listen(ui["text-save"], "click", () => {
     editPage("text", { id: state.selected, text: ui["zone-text"].value }, () => { state.dirty = false; });
+  });
+  listen(ui["text-discard"], "click", () => {
+    state.dirty = false;
+    updateZones();
+    refreshProject().catch((error) => notice(error.message, true));
+  });
+  listen(ui["zone-ocr-run"], "click", async () => {
+    if (state.saving || state.dirty || state.gesture) return;
+    const zone = state.page.zones.find((entry) => entry.id === state.selected);
+    if (!zone || !["title", "text"].includes(zone.kind)) return;
+
+    const navigation = state.navigation;
+    const number = state.page.number;
+    const isCurrentPage = () => state.navigation === navigation && state.page?.number === number;
+    const button = ui["zone-ocr-run"];
+    state.saving = true;
+    button.textContent = "Reconociendo…";
+    updateTranscriptionControls();
+    try {
+      const { text } = await send(`${pageUrl()}/recognize`, "POST", {
+        revision: state.page.revision, id: zone.id, language: ui["zone-ocr-language"].value,
+      });
+      if (!isCurrentPage()) return;
+      ui["zone-text"].value = text;
+      state.dirty = text !== (zone.text ?? "");
+      notice(state.dirty ? "Texto reconocido. Guardá la transcripción para conservarlo." : "El OCR devolvió la misma transcripción.");
+    } catch (error) {
+      if (isCurrentPage()) notice(error.message, true);
+    } finally {
+      state.saving = false;
+      button.textContent = "Rehacer OCR";
+      updateTranscriptionControls();
+      refreshProject().catch((error) => notice(error.message, true));
+    }
   });
   listen(ui.approve, "click", async () => {
     if (state.dirty) return notice("Guardá la transcripción antes de revisar la página.", true);
@@ -645,11 +696,11 @@ export function startEditor(root) {
     const options = state.options;
     ui["zone-kind"].replaceChildren(...Object.entries(options.kinds).map(([id, name]) => createOption(id, name)));
     const languageNames = { spa: "Español", eng: "Inglés", por: "Portugués", fra: "Francés", deu: "Alemán", ita: "Italiano" };
-    ui["ocr-language"].replaceChildren(...options.languages.map((language) => {
-      return createOption(language, languageNames[language] || language);
-    }));
     const preferred = ["spa", "eng"].find((language) => options.languages.includes(language));
-    if (preferred) ui["ocr-language"].value = preferred;
+    for (const select of [ui["ocr-language"], ui["zone-ocr-language"]]) {
+      select.replaceChildren(...options.languages.map((language) => createOption(language, languageNames[language] || language)));
+      if (preferred) select.value = preferred;
+    }
     for (const [id, name] of Object.entries(options.kinds)) {
       if (id === "ignore") continue;
       const label = element("label", "check", name);

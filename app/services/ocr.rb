@@ -28,6 +28,10 @@ module OCR
     (installed | local).reject { |language| language == "osd" || language.empty? }.sort
   end
 
+  def self.validate_language!(language)
+    raise Error, "El idioma de OCR no está instalado." unless languages.include?(language)
+  end
+
   def self.tesseract_model_options(language)
     directory = tessdata_directory
     directory.join("#{language}.traineddata").file? ? ["--tessdata-dir", directory.to_s] : []

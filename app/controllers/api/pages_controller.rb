@@ -29,6 +29,11 @@ module Api
       render json: page.save_text(payload.fetch("revision"), payload.fetch("id"), payload.fetch("text")).details
     end
 
+    def recognize
+      text = page.recognize_text(payload.fetch("revision"), payload.fetch("id"), payload.fetch("language"))
+      render json: { text: text }
+    end
+
     private
 
     def page

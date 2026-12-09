@@ -675,7 +675,11 @@ button.danger:hover:enabled, .dialog-actions button.danger { background: var(--d
 .zone-details label { font-size: .82rem; font-weight: 680; }
 .zone-details textarea { width: 100%; min-height: 64px; resize: vertical; }
 .zone-actions, .example-actions { display: flex; gap: 6px; }
-.zone-actions button, #text-save, .example-actions button { min-height: 32px; padding-block: 4px; }
+.zone-ocr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.zone-actions button, .zone-ocr select, .zone-ocr button, #text-save, #text-discard, .example-actions button {
+  min-height: 32px;
+  padding-block: 4px;
+}
 .zone-actions .danger { margin-inline-start: auto; }
 .review-footer {
   flex: none;

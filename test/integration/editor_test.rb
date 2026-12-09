@@ -16,6 +16,7 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select "#export-scope input#export-all[checked]"
     assert_select "#export-range-fields[hidden] input#export-range[disabled]"
     assert_select "#export-categories legend", text: "Categorías para incluir"
+    assert_select "#zone-ocr[hidden] button#zone-ocr-run", text: "Rehacer OCR"
 
     get pwa_manifest_path
     assert_equal "application/manifest+json", response.media_type
@@ -37,6 +38,47 @@ class EditorTest < ActionDispatch::IntegrationTest
     get pwa_offline_path
     assert_response :success
     assert_select "h1", "El servidor local no está disponible"
+  end
+
+  test "OCR recognizes only the selected text or title and leaves the transcription as a draft" do
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "OCR por zona.pdf")
+      title = { "id" => "title", "kind" => "title", "box" => [0.06, 0.1, 0.92, 0.24],
+        "text" => "Título corregido", "text_source" => "manual", "locked" => true }
+      empty = { "id" => "empty", "kind" => "text", "box" => [0.06, 0.5, 0.92, 0.7],
+        "text" => "Texto guardado", "text_source" => "manual" }
+      figure = empty.merge("id" => "figure", "kind" => "figure")
+      body = title.merge("id" => "body", "kind" => "text").except("text", "text_source")
+      first = project.pages.create!(number: 1, revision: 4, approved: true, zones: [title, empty, figure])
+      project.pages.create!(number: 2, revision: 2, zones: [body])
+      settings = { revision: 4, id: "title", language: OCR.languages.first }
+      url = recognize_api_project_page_path(project, 1)
+
+      post url, params: settings.merge(revision: 3), as: :json
+      assert_response :conflict
+      post url, params: settings.merge(language: "missing"), as: :json
+      assert_response :unprocessable_content
+      post url, params: settings.merge(id: "figure"), as: :json
+      assert_response :unprocessable_content
+      post url, params: settings.merge(id: "empty"), as: :json
+      assert_response :unprocessable_content
+
+      post url, params: settings, as: :json
+      assert_response :success
+      recognized = response.parsed_body.fetch("text")
+      assert_match(/Mesa OCR prueba/i, recognized)
+      assert_equal [title, empty, figure], first.reload.zones
+      assert_equal 4, first.revision
+
+      post recognize_api_project_page_path(project, 2), params: settings.merge(revision: 2, id: "body"), as: :json
+      assert_response :success
+      assert_match(/Segunda pagina/i, response.parsed_body.fetch("text"))
+
+      put text_api_project_page_path(project, 1), params: { revision: 4, id: "title", text: recognized }, as: :json
+      assert_response :success
+      assert_equal [title.merge("text" => recognized), empty, figure], first.reload.zones
+      assert first.approved?
+    end
   end
 
   test "a PDF can be imported, edited, reviewed, exported and deleted" do

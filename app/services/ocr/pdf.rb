@@ -1,6 +1,7 @@
 module OCR
   class PDF
     VIEW_SIZE = "1450"
+    OCR_DPI = 300
 
     def initialize(path)
       @path = path
