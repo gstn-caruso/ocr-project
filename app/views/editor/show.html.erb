@@ -92,7 +92,13 @@
           </div>
           <label for="zone-text">Transcripción</label>
           <textarea id="zone-text" rows="4" placeholder="El editor reconoce esta zona al exportar."></textarea>
+          <div id="zone-ocr" class="zone-ocr" hidden>
+            <label for="zone-ocr-language" class="visually-hidden">Idioma del OCR de la zona</label>
+            <select id="zone-ocr-language"></select>
+            <button type="button" id="zone-ocr-run">Rehacer OCR</button>
+          </div>
           <button id="text-save">Guardar transcripción</button>
+          <button type="button" id="text-discard" hidden>Descartar cambios</button>
         </section>
         <div class="review-footer">
           <div class="example-actions">

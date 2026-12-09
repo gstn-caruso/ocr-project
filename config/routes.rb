@@ -24,6 +24,7 @@ Rails.application.routes.draw do
         put :layout, on: :member
         put :review, on: :member
         put :text, on: :member
+        post :recognize, on: :member
       end
     end
   end

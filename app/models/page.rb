@@ -82,6 +82,26 @@ class Page < ApplicationRecord
     end
   end
 
+  def recognize_text(expected_revision, id, language)
+    check_revision!(revision, expected_revision)
+    zone = zones.find { |entry| entry["id"] == id }
+    raise ActiveRecord::RecordNotFound, "La zona ya no existe." unless zone
+    unless %w[title text].include?(zone["kind"])
+      raise OCR::Error, "Elegí una zona de texto o título para hacer OCR."
+    end
+
+    OCR.validate_language!(language)
+    dpi = OCR::PDF::OCR_DPI
+    text = project.with_pdf do |pdf|
+      image = pdf.render(number, dpi: dpi)
+      pdf.text(number, zone, image, language: language, dpi: dpi, force_ocr: true).first
+    end
+    check_revision!(reload.revision, expected_revision)
+    raise OCR::Error, "No se reconoció texto en la zona." if text.blank?
+
+    text
+  end
+
   def cache_text(original, text, source, settings)
     project.with_lock do
       current = project.page_at(number)
@@ -131,9 +151,7 @@ class Page < ApplicationRecord
   def edit(expected_revision)
     project.with_lock do
       page = project.page_at(number)
-      unless expected_revision == page.revision
-        raise OCR::Conflict, "La página cambió. Revisá las zonas actualizadas y volvé a intentar."
-      end
+      check_revision!(page.revision, expected_revision)
 
       yield page
       page.revision += 1
@@ -141,6 +159,12 @@ class Page < ApplicationRecord
       project.touch
       page
     end
+  end
+
+  def check_revision!(current_revision, expected_revision)
+    return if expected_revision == current_revision
+
+    raise OCR::Conflict, "La página cambió. Revisá las zonas actualizadas y volvé a intentar."
   end
 
   def needs_review?

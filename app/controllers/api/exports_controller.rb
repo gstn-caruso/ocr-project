@@ -2,9 +2,7 @@ module Api
   class ExportsController < BaseController
     def create
       language = payload.fetch("language")
-      unless OCR.languages.include?(language)
-        raise OCR::Error, "El idioma de OCR no está instalado."
-      end
+      OCR.validate_language!(language)
 
       ignored = payload.fetch("ignored")
       unless ignored.is_a?(Array) && ignored.all? { |kind| OCR::KINDS.key?(kind) }
