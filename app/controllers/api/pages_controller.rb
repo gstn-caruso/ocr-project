@@ -30,8 +30,23 @@ module Api
     end
 
     def recognize
-      text = page.recognize_text(payload.fetch("revision"), payload.fetch("id"), payload.fetch("language"))
-      render json: { text: text }
+      language = payload.fetch("language")
+      kind = payload["compare"] == true ? "compare" : "recognize"
+      settings = { language: language, verify_ocr: payload["verify_ocr"] == true }
+      if kind == "compare"
+        model = payload.fetch("model", OCR::Ollama.model)
+        raise OCR::Error, "Elegí un modelo de Ollama de la lista." unless OCR::Ollama.models.include?(model)
+
+        settings[:model] = model
+      end
+      task = project.with_lock do
+        zone = page.recognition_zone(payload.fetch("revision"), payload.fetch("id"), language)
+        active = project.ocr_tasks.pending.find_by(kind: kind, page_number: number, zone_id: zone.fetch("id"))
+        active || project.ocr_tasks.create!(kind: kind, page_number: number, zone_id: zone.fetch("id"),
+          settings: settings.merge(zone: zone))
+      end
+      task.enqueue if task.previously_new_record?
+      render json: task.summary, status: :accepted
     end
 
     private

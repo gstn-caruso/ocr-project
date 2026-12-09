@@ -7,6 +7,7 @@ module OCR
     "formula" => "Fórmula", "footnote" => "Nota al pie", "header" => "Encabezado",
     "footer" => "Pie de página", "number" => "Número de página", "ignore" => "Omitir"
   }.freeze
+  RECOGNIZABLE_KINDS = %w[title text code].freeze
 
   def self.valid_box?(box)
     box.is_a?(Array) && box.size == 4 &&

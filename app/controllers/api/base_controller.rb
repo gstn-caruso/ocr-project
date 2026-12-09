@@ -21,6 +21,10 @@ module Api
       render json: { error: error.message }, status: :conflict
     end
 
+    rescue_from RedisClient::Error do
+      render json: { error: t("jobs.errors.unavailable") }, status: :service_unavailable
+    end
+
     private
 
     def require_same_origin

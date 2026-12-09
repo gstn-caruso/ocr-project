@@ -1,3 +1,5 @@
+import { pdfPreview, previewZoom, resizePanels } from "editor_viewport";
+
 export function startEditor(root) {
   const controller = new AbortController();
   const { signal } = controller;
@@ -6,14 +8,30 @@ export function startEditor(root) {
 
   const state = {
     project: null, page: null, selected: null, drawing: false, gesture: null,
-    dirty: false, saving: false, navigation: 0, polling: false,
+    dirty: false, saving: "", projectTask: null, navigation: 0, polling: false,
+    loadingPage: false, pageLoadError: null, doublePage: false,
     homeProjects: [], homeRequest: 0, deleteIds: [],
   };
   const ui = {};
   for (const element of root.querySelectorAll("[id]")) ui[element.id] = element;
+  const jobMessages = JSON.parse(ui.editor.dataset.jobMessages);
+  const spreadPreference = "mesa-ocr-double-page";
+  try {
+    state.doublePage = localStorage.getItem(spreadPreference) === "true";
+  } catch {
+    // The viewer also works when browser storage is unavailable.
+  }
+  resizePanels(ui.workspace, [ui["pages-resize"], ui["inspector-resize"]], signal);
+  const preview = pdfPreview(ui, signal, () => {
+    updateControls();
+    zoom.update();
+  });
+  const zoom = previewZoom(ui, preview, signal);
   const exportDialog = ui["export-dialog"];
-  const exportsByProject = new Map();
-  let exportingProject = null;
+  const jobsDialog = ui["export-jobs-dialog"];
+  const schedulingOcr = new Map();
+  const autoApplyOcr = new Set();
+  const schedulingExports = new Set();
   let exportScopeProject = null;
 
   function element(tag, className, text) {
@@ -21,6 +39,14 @@ export function startEditor(root) {
     if (className) node.className = className;
     if (text !== undefined) node.textContent = text;
     return node;
+  }
+
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+
+  function jobText(name, values = {}) {
+    return jobMessages[name].replace(/%\{(\w+)\}/g, (_, key) => String(values[key]));
   }
 
   let noticeTimer;
@@ -37,7 +63,10 @@ export function startEditor(root) {
     if (options.method && options.method !== "GET") {
       headers.set("X-CSRF-Token", document.querySelector('meta[name="csrf-token"]').content);
     }
-    const response = await fetch(url, { ...options, headers, signal });
+    const endpoint = new URL(url, location.origin);
+    const language = document.documentElement.lang;
+    if (language !== "es-AR") endpoint.searchParams.set("locale", language);
+    const response = await fetch(endpoint, { ...options, headers, signal });
     const data = await response.json();
     if (!response.ok) {
       const error = new Error(data.error);
@@ -65,15 +94,28 @@ export function startEditor(root) {
   }
 
   async function restoreRoute() {
+    const id = location.hash.slice(1);
+    if (state.project && id !== state.project.id && (state.dirty || state.saving)) {
+      history.replaceState(null, "", `#${state.project.id}`);
+      notice(state.dirty ? "Guardá o descartá la transcripción para salir." : "Esperá a que termine la operación.");
+      return;
+    }
     const navigation = ++state.navigation;
     if (exportDialog.open) exportDialog.close();
+    if (jobsDialog.open) jobsDialog.close();
     state.project = null;
     state.page = null;
-    state.dirty = false;
+    autoApplyOcr.clear();
+    setDirty(false);
     state.gesture = null;
-    const id = location.hash.slice(1);
+    state.pageLoadError = null;
+    state.loadingPage = false;
+    preview.reset();
+    zoom.setEnabled(false);
     ui.editor.hidden = true;
     ui.home.hidden = Boolean(id);
+    ui["route-status"].hidden = !id;
+    ui["route-status"].textContent = "Abriendo proyecto…";
     try {
       if (!id) {
         document.title = "Mesa OCR";
@@ -85,7 +127,9 @@ export function startEditor(root) {
       state.project = project;
       updateExportActivity();
       ui["page-filter"].value = "all";
+      ui["route-status"].hidden = true;
       ui.editor.hidden = false;
+      updatePageList();
       ui["document-title"].textContent = project.name;
       document.title = `${project.name} · Mesa OCR`;
       await showPage(project.last_page);
@@ -97,14 +141,22 @@ export function startEditor(root) {
 
   for (const link of root.querySelectorAll('.brand, .back')) {
     listen(link, "click", (event) => {
-      if (state.saving) {
-        event.preventDefault();
-        return;
-      }
-      if (!state.dirty) return;
+      if (!state.dirty && !state.saving) return;
       event.preventDefault();
-      notice("Guardá la transcripción antes de volver a proyectos.", true);
+      notice(state.dirty ? "Guardá o descartá la transcripción para salir." : "Esperá a que termine la operación.");
     });
+  }
+
+  function protectDraft(event) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
+  function setDirty(dirty) {
+    if (state.dirty === dirty) return;
+    state.dirty = dirty;
+    if (dirty) listen(window, "beforeunload", protectDraft);
+    else window.removeEventListener("beforeunload", protectDraft);
   }
 
   async function refreshHome() {
@@ -186,97 +238,169 @@ export function startEditor(root) {
     }
   });
 
+  for (const button of [ui["open-pdf-button"], ui["open-first-pdf"]]) {
+    listen(button, "click", () => ui["open-pdf"].click());
+  }
   listen(ui["open-pdf"], "change", async (event) => {
     const [file] = event.target.files;
     if (!file) return;
-    event.target.disabled = true;
-    notice("Abriendo PDF…");
+    ui["open-pdf-button"].disabled = ui["open-first-pdf"].disabled = true;
+    ui["open-pdf-label"].textContent = "Importando PDF…";
+    ui["route-status"].textContent = `Importando ${file.name}…`;
+    ui["route-status"].hidden = false;
     try {
       const form = new FormData();
       form.append("pdf", file);
-      const project = await api("/api/projects", { method: "POST", body: form });
-      ui.notice.hidden = true;
-      openProject(project.id);
+      let task = await api("/api/projects", { method: "POST", body: form });
+      while (isPendingTask(task) && !signal.aborted) {
+        setText(ui["route-status"], jobText(task.status === "running" ? "import_running" : "import_queued", { file: file.name }));
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (signal.aborted) return;
+        task = await api(`/api/imports/${task.id}`);
+      }
+      if (task.status === "completed") openProject(task.result.project_id);
+      else notice(task.error || jobText("import_error"), true);
     } catch (error) {
       notice(error.message, true);
     } finally {
+      ui["route-status"].hidden = true;
       event.target.value = "";
-      event.target.disabled = false;
+      ui["open-pdf-button"].disabled = ui["open-first-pdf"].disabled = false;
+      ui["open-pdf-label"].textContent = "Abrir PDF";
     }
   });
 
   async function showPage(number) {
-    if (!state.project || !Number.isInteger(number) || number < 1 || number > state.project.total) return;
-    if (state.page && (state.saving || state.gesture)) return;
-    if (state.dirty) {
-      notice("Guardá la transcripción antes de cambiar de página.", true);
-      ui["page-input"].value = state.page.number;
+    if (!state.project || state.loadingPage || state.saving || state.dirty || state.gesture) return;
+    if (!Number.isInteger(number) || number < 1 || number > state.project.total) {
+      ui["page-input"].value = state.page?.number ?? state.project.last_page;
       return;
     }
+    if (number === state.page?.number && !state.pageLoadError) return;
     const id = state.project.id;
     const navigation = ++state.navigation;
+    state.loadingPage = true;
+    state.pageLoadError = null;
     ui["page-input"].value = number;
+    updateEditor();
     try {
       const page = await api(`${pageUrl(number, id)}?focus=1`);
       if (navigation !== state.navigation || state.project?.id !== id) return;
       state.page = page;
       state.selected = null;
+      autoApplyOcr.clear();
       state.drawing = false;
-      ui["page-image"].alt = `Página ${number} del PDF`;
-      ui.paper.hidden = true;
-      ui["page-image"].src = `${pageUrl(number, id)}/image`;
-      if (ui["page-image"].complete && ui["page-image"].naturalWidth) ui.paper.hidden = false;
-      ui["canvas-scroll"].scrollTo(0, 0);
-      updateEditor(true);
-      await refreshProject();
+      renderPreview();
     } catch (error) {
-      if (navigation === state.navigation) notice(error.message, true);
-    }
-  }
-
-  listen(ui["page-image"], "load", () => { ui.paper.hidden = false; });
-  listen(ui["page-image"], "error", () => { notice("No se pudo mostrar la página.", true); });
-
-  async function refreshProject() {
-    if (!state.project || !state.page || state.polling) return;
-    const id = state.project.id;
-    const number = state.page.number;
-    const navigation = state.navigation;
-    state.polling = true;
-    try {
-      const [project, page] = await Promise.all([api(projectUrl(id)), api(pageUrl(number, id))]);
-      if (state.project?.id !== id || state.navigation !== navigation) return;
-      const sameIndex = JSON.stringify(state.project.index) === JSON.stringify(project.index);
-      state.project = project;
-      if (!sameIndex) updatePageList();
-      updateProjectStatus();
-      if (!sameIndex && exportDialog.open && !exportingProject) updateExportDialog();
-      if (state.gesture || state.saving || state.dirty) return;
-      const changed = ["revision", "error", "queued", "detected"].some((key) => page[key] !== state.page[key]);
-      if (changed) {
-        state.page = page;
-        updateEditor();
-      }
+      if (navigation === state.navigation) state.pageLoadError = { number, message: error.message };
     } finally {
-      state.polling = false;
+      if (navigation === state.navigation) {
+        state.loadingPage = false;
+        updateEditor(true);
+        refreshProject(true).catch((error) => notice(error.message, true));
+      }
     }
   }
 
-  function updateProjectStatus() {
-    const project = state.project;
-    const progress = [`${project.detected}/${project.total} detectadas`, `${project.reviewed} revisadas`];
-    if (project.mode === "running") progress.push(`${project.pending} en cola`);
-    if (project.errors) progress.push(`${project.errors} con error`);
-    ui["document-progress"].textContent = progress.join(" · ");
-    ui.pause.hidden = project.mode === "idle";
-    ui.pause.textContent = project.mode === "paused" ? "Reanudar" : "Pausar";
-    ui.cancel.hidden = project.mode === "idle";
-    const detectedAll = project.detected === project.total;
-    ui["detect-book"].textContent = detectedAll ? "Volver a detectar todo" : "Detectar todo el PDF";
-    ui["detect-book"].disabled = project.mode !== "idle";
-    ui["apply-examples"].disabled = project.examples === 0;
-    if (exportDialog.open && !exportingProject) updateExportDialog();
-    if (state.page) updatePageStatus();
+  function spreadStart(number) {
+    return number % 2 === 0 ? number - 1 : number;
+  }
+
+  function adjacentPage(direction) {
+    const number = state.page?.number;
+    if (!number) return null;
+    return state.doublePage ? spreadStart(number) + direction * 2 : number + direction;
+  }
+
+  function renderPreview() {
+    const number = state.page.number;
+    const first = state.doublePage ? spreadStart(number) : number;
+    const numbers = [first];
+    if (state.doublePage && first < state.project.total) numbers.push(first + 1);
+    const changed = preview.show(numbers, number, (pageNumber) => `${pageUrl(pageNumber)}/image`, state.doublePage);
+    updateControls();
+    zoom.update();
+    if (changed) ui["canvas-scroll"].scrollTo(0, 0);
+    preview.revealActive();
+  }
+
+  listen(ui["toggle-spread"], "click", () => {
+    state.doublePage = !state.doublePage;
+    try {
+      localStorage.setItem(spreadPreference, String(state.doublePage));
+    } catch {
+      // Keep the chosen view for this session.
+    }
+    renderPreview();
+  });
+  listen(ui["page-spread"], "click", (event) => {
+    if (event.target.closest(".overlay") || ui["page-spread"].hasAttribute("data-navigation-locked")) return;
+    const slot = event.target.closest("[data-preview-number]");
+    if (slot) showPage(Number(slot.dataset.previewNumber));
+  });
+  listen(ui["retry-page"], "click", () => {
+    if (state.pageLoadError) showPage(state.pageLoadError.number);
+  });
+
+  async function refreshProject(force = false) {
+    if (!state.project || state.loadingPage || state.projectTask || state.saving || (state.polling && !force)) return;
+    const id = state.project.id;
+    const number = state.page?.number;
+    const navigation = state.navigation;
+    const request = Symbol();
+    state.polling = request;
+    try {
+      const [project, page] = await Promise.all([api(projectUrl(id)), number ? api(pageUrl(number, id)) : null]);
+      if (state.project?.id !== id || state.navigation !== navigation || state.polling !== request) return;
+      const changedIndex = JSON.stringify(state.project.index) !== JSON.stringify(project.index) ||
+        JSON.stringify(state.project.queued_pages) !== JSON.stringify(project.queued_pages) || state.project.mode !== project.mode;
+      state.project = project;
+      if (changedIndex) updatePageList();
+      const changedPage = page && ["revision", "error", "detected"].some((key) => page[key] !== state.page[key]);
+      if (changedPage && !state.gesture && !state.saving && !state.dirty) {
+        state.page = page;
+        updateZones();
+      } else if (page) state.page.ocr_tasks = page.ocr_tasks;
+      applyOcrWhenReady();
+      updateControls();
+      if (changedIndex && exportDialog.open) updateExportDialog();
+    } finally {
+      if (state.polling === request) state.polling = false;
+    }
+  }
+
+  const pageLabels = {
+    undetected: "Sin detectar", review: "Por revisar", approved: "Revisada",
+    attention: "Con alertas", queued: "En cola", paused: "En pausa", error: "Error de detección",
+  };
+
+  function pageStatus(page, queued) {
+    if (queued) return state.project.mode === "paused" ? "paused" : "queued";
+    if (page.error) return "error";
+    if (page.approved) return "approved";
+    if (page.needs_review) return "attention";
+    if (page.reviewable) return "review";
+    return "undetected";
+  }
+
+  function nextPendingPage() {
+    const { project, page } = state;
+    if (!page) return null;
+    for (let offset = 1; offset < project.total; offset++) {
+      const number = (page.number + offset - 1) % project.total + 1;
+      if (!project.index[number]?.approved) return number;
+    }
+    return null;
+  }
+
+  async function openNextPending(reveal = false) {
+    const number = nextPendingPage();
+    if (!number) return;
+    if (!ui["page-list"].querySelector(`[data-number="${number}"]`)) ui["page-filter"].value = "all";
+    await showPage(number);
+    if (reveal && matchMedia("(max-width: 760px)").matches && state.page?.number === number) {
+      ui.viewer.scrollIntoView({ block: "start" });
+    }
   }
 
   function updatePageList(scrollToCurrent = false) {
@@ -285,21 +409,22 @@ export function startEditor(root) {
     const pageList = ui["page-list"];
     const { scrollTop, scrollLeft } = pageList;
     const focused = pageList.contains(document.activeElement) ? document.activeElement.dataset.number : null;
+    const queued = new Set(project.queued_pages);
     const rows = [];
     for (let number = 1; number <= project.total; number++) {
-      const status = project.index[number] || {};
-      if (filter === "review" && (!status.detected || status.approved)) continue;
-      if (filter === "undetected" && status.detected) continue;
-      if (filter === "attention" && !status.needs_review) continue;
-      const row = element("button", "", `Página ${number}`);
+      const page = project.index[number] || {};
+      if (filter === "review" && (!page.reviewable || page.approved || queued.has(number))) continue;
+      if (filter === "undetected" && (page.reviewable || queued.has(number))) continue;
+      if (filter === "queued" && !queued.has(number)) continue;
+      if (filter === "attention" && !page.needs_review) continue;
+      const status = pageStatus(page, queued.has(number));
+      const row = element("button", "page-row");
+      row.type = "button";
       row.dataset.number = number;
       if (number === state.page?.number) row.setAttribute("aria-current", "true");
-      const dot = element("span", "state-dot");
-      dot.dataset.status = status.error ? "error" : status.approved ? "approved"
-        : status.needs_review ? "attention" : status.detected ? "detected" : "";
-      dot.title = { error: "Error de detección", approved: "Revisada", attention: "Con alertas", detected: "Detectada" }[dot.dataset.status] || "Sin detectar";
-      row.setAttribute("aria-label", `Página ${number} · ${dot.title}`);
-      row.append(dot);
+      const label = element("span", "state-label", pageLabels[status]);
+      label.dataset.status = status;
+      row.append(element("span", "page-row-number", `Página ${number}`), label);
       rows.push(row);
     }
     pageList.replaceChildren(...rows);
@@ -316,45 +441,187 @@ export function startEditor(root) {
       }
     }
     ui["page-count"].textContent = filter === "all" ? String(project.total) : `${rows.length}/${project.total}`;
+    ui["page-list-empty"].hidden = rows.length !== 0;
   }
 
-  function updatePageStatus() {
-    const page = state.page;
-    let status = "undetected";
-    let message = "Sin detectar";
-    if (page.error) {
-      status = "error";
-      message = page.error;
-    } else if (page.queued) {
-      status = "queued";
-      message = state.project.mode === "paused" ? "Detección pausada" : "En cola de detección";
-    } else if (page.approved) {
-      status = "approved";
-      message = "Revisada";
-    } else if (page.needs_review) {
-      status = "attention";
-      message = "Revisar zonas con alertas";
-    } else if (page.detected) {
-      status = "detected";
-      message = "Zonas detectadas";
+  function updateControls() {
+    if (!state.project) return;
+    const { project, page, loadingPage, pageLoadError, dirty, saving, gesture } = state;
+    const projectTask = state.projectTask?.id === project.id ? state.projectTask : null;
+    const pageBusy = !page || loadingPage || Boolean(pageLoadError || saving || gesture);
+    const navigationLocked = loadingPage || Boolean(saving || dirty || gesture);
+    const projectExporting = exportIsActive(project);
+    const queued = Boolean(page && project.queued_pages.includes(page.number));
+    const reviewable = Boolean(page && (page.detected || page.zones.length));
+    const editLocked = pageBusy || queued || Boolean(projectTask) || projectExporting;
+    const layoutLocked = editLocked || dirty;
+    const projectLocked = pageBusy || dirty || Boolean(projectTask);
+    const previewVisible = Boolean(page && !pageLoadError);
+    const imageReady = previewVisible && !loadingPage && preview.activeReady;
+    const pending = nextPendingPage();
+
+    ui["document-progress"].max = project.total;
+    ui["document-progress"].value = project.reviewed;
+    setText(ui["document-progress-label"], `${project.reviewed} de ${project.total} revisadas`);
+    setText(ui["page-total"], `/ ${project.total}`);
+    ui["page-input"].max = project.total;
+    ui["page-input"].disabled = navigationLocked;
+    ui["prev-page"].disabled = navigationLocked || !page || adjacentPage(-1) < 1;
+    ui["next-page"].disabled = navigationLocked || !page || adjacentPage(1) > project.total;
+    ui["prev-page"].setAttribute("aria-label", state.doublePage ? "Doble página anterior" : "Página anterior");
+    ui["next-page"].setAttribute("aria-label", state.doublePage ? "Doble página siguiente" : "Página siguiente");
+    ui["toggle-spread"].disabled = !previewVisible || loadingPage || Boolean(saving || gesture);
+    ui["toggle-spread"].setAttribute("aria-pressed", state.doublePage);
+    preview.setNavigationLocked(navigationLocked);
+    ui["next-pending"].disabled = navigationLocked || !pending;
+    ui["next-pending"].title = pending ? `Ir a la página ${pending}` : "";
+    setText(ui["pending-hint"], dirty ? "Guardá o descartá la transcripción para cambiar de página."
+      : !page || loadingPage ? "" : !pending ? (page.approved ? "Todas las páginas están revisadas." : "No quedan otras páginas pendientes.") : "");
+    ui["pending-hint"].hidden = !ui["pending-hint"].textContent;
+    for (const row of ui["page-list"].children) row.disabled = navigationLocked;
+    for (const link of root.querySelectorAll(".brand, .back")) {
+      link.setAttribute("aria-disabled", Boolean(dirty || saving));
     }
-    ui["page-state"].dataset.status = status;
-    ui["page-state"].textContent = message;
+
+    const labels = {
+      undetected: "Detectá las zonas automáticamente o dibujalas sobre el PDF.",
+      review: "Comprobá las categorías y el orden de lectura en el panel Zonas.",
+      approved: "La página está lista para exportar.",
+      attention: "Comprobá las zonas antes de marcar la página como revisada.",
+      queued: "Podés seguir revisando otras páginas mientras se procesa esta.",
+      paused: "Reanudá la detección desde la barra inferior para procesar esta página.",
+      error: page?.error,
+    };
+    let status = pageStatus({ ...page, reviewable }, queued);
+    let title = pageLabels[status];
+    let hint = labels[status];
+    if (loadingPage || !page || pageLoadError) {
+      status = pageLoadError ? "error" : "busy";
+      title = pageLoadError ? "No se pudo abrir la página" : "Cargando página";
+      hint = pageLoadError ? "Volvé a cargarla desde el visor o elegí otra página." : "Preparando la vista previa y sus zonas.";
+    } else if (saving) {
+      status = "busy";
+      title = "Guardando cambios";
+      hint = "Podés continuar cuando se complete el guardado.";
+    } else if (dirty) {
+      status = "attention";
+      title = "Transcripción sin guardar";
+      hint = "Guardá o descartá los cambios en Zonas para continuar.";
+    } else if (state.drawing) {
+      status = "review";
+      title = "Modo dibujo";
+      hint = "Arrastrá sobre la página para crear una zona. Usá Esc para salir.";
+    }
+    ui["page-guidance"].dataset.status = ui["page-state"].dataset.status = status;
+    setText(ui["page-state"], title);
+    setText(ui["page-hint"], hint);
+    setText(ui.detect, projectTask?.action === "page" ? "Poniendo en cola…"
+      : queued ? (project.mode === "paused" ? "En pausa" : "En cola")
+      : page?.error ? "Reintentar detección" : page?.detected ? "Volver a detectar" : "Detectar página");
+    ui.detect.disabled = projectLocked || queued || projectExporting || project.mode === "paused";
+    ui.detect.classList.toggle("primary", !ui.detect.disabled && !page?.detected);
+    ui.draw.disabled = layoutLocked || !imageReady;
+    ui.draw.setAttribute("aria-pressed", state.drawing);
+    setText(ui.draw, state.drawing ? "Salir de dibujo" : "Dibujar zona");
+    ui.overlay.classList.toggle("drawing", state.drawing);
+    ui.overlay.classList.toggle("locked", layoutLocked);
+    zoom.setEnabled(previewVisible && !loadingPage && !gesture && preview.anyReady);
+
+    ui["page-spread"].hidden = !previewVisible;
+    ui["canvas-placeholder"].hidden = previewVisible;
+    setText(ui["canvas-status"], pageLoadError?.message || "Cargando vista previa del PDF…");
+    ui["retry-page"].hidden = !pageLoadError;
+    ui["retry-page"].disabled = navigationLocked;
+
+    const blank = project.detected === 0;
+    ui.pause.hidden = ui.cancel.hidden = project.mode === "idle";
+    ui.pause.disabled = ui.cancel.disabled = Boolean(projectTask);
+    setText(ui.pause, project.mode === "paused" ? "Reanudar" : "Pausar");
+    setText(ui["detect-book"], projectTask?.action === "batch" ? "Poniendo en cola…" : blank ? "Detectar todo el PDF"
+      : project.detected === project.total ? "Volver a detectar todo" : "Detectar pendientes");
+    ui["detect-book"].disabled = projectLocked || project.mode !== "idle" || projectExporting;
+    const queueMode = projectTask?.label || (project.mode === "paused" ? "Detección pausada" : "Detección en curso");
+    const queueCount = `${project.pending} ${project.pending === 1 ? "página en cola" : "páginas en cola"}`;
+    const counts = `${project.detected} de ${project.total} detectadas${project.errors ? ` · ${project.errors} con error` : ""}`;
+    setText(ui["queue-status"], projectTask ? queueMode : project.mode === "idle" ? counts : `${queueMode} · ${queueCount}`);
+    ui["queue-status"].dataset.status = projectTask ? "busy" : project.mode;
+
+    setText(ui["zones-empty"], !page || loadingPage ? "Cargando zonas…" : page.zones.length
+      ? "Seleccioná una zona para editarla." : page.detected ? "No se encontraron zonas. Podés dibujarlas o revisar la página así."
+      : queued ? "Las zonas aparecerán cuando termine la detección." : "Todavía no hay zonas en esta página.");
+    ui["zones-empty"].hidden = Boolean(state.selected && page && !loadingPage);
+    setText(ui["review-hint"], dirty ? "Guardá o descartá el borrador antes de revisar."
+      : queued ? "Disponible al terminar la detección." : !page || loadingPage ? "Cargando página…"
+      : projectExporting ? "Disponible al terminar la exportación."
+      : !reviewable ? "Detectá o dibujá una zona para habilitar la revisión."
+      : page.approved ? "Reabrila si necesitás revisar sus zonas."
+      : pending ? `Al confirmar, irás a la página pendiente ${pending}.` : "Al confirmar, terminás la revisión del PDF.");
+    setText(ui.approve, saving === "review" ? "Guardando revisión…" : page?.approved ? "Reabrir revisión" : "Marcar como revisada");
+    ui.approve.disabled = layoutLocked || !reviewable;
+    ui.approve.classList.toggle("primary", !page?.approved);
+
+    const canApply = Object.values(project.index).some((item) => item.detected && !item.approved);
+    const examplesTask = project.examples_task;
+    const applyingExamples = isPendingTask(examplesTask);
+    setText(ui["example-count"], String(project.examples));
+    setText(ui["examples-hint"], projectTask?.endpoint === "examples" ? projectTask.label
+      : applyingExamples ? jobText(examplesTask.status === "queued" ? "examples_queued" : "examples_running")
+      : examplesTask?.status === "failed" ? examplesTask.error
+      : examplesTask?.status === "completed" ? jobText("examples_completed", { count: examplesTask.result.changed })
+      : !page?.approved ? "Marcá la página como revisada para guardarla como ejemplo."
+      : !page.zones.length ? "Esta página necesita zonas para servir de ejemplo."
+      : !canApply ? "Podés aplicar ejemplos cuando haya páginas detectadas por revisar."
+      : "Usá ejemplos para sugerir categorías en páginas similares.");
+    ui["save-example"].disabled = layoutLocked || !page?.approved || !page.zones.length;
+    ui["apply-examples"].disabled = projectLocked || projectExporting || applyingExamples || !project.examples || !canApply;
+
+    const zoneIndex = page?.zones.findIndex((zone) => zone.id === state.selected) ?? -1;
+    const zone = page?.zones[zoneIndex];
+    for (const row of ui["zone-list"].children) row.disabled = pageBusy || (dirty && row.dataset.zone !== state.selected);
+    const ocr = selectedOcrTask();
+    const comparison = zoneOcrComparison();
+    const scheduled = zone && schedulingOcr.get(ocrRequestKey());
+    const waitingForOcr = scheduled === "recognize" || isPendingTask(ocr);
+    const waitingForComparison = scheduled === "compare" || isPendingTask(comparison);
+    const zoneBusy = waitingForOcr || waitingForComparison;
+    const comparableOcr = ocrResultMatchesZone(ocr, zone);
+    ui["zone-kind"].disabled = ui["zone-delete"].disabled = layoutLocked || zoneBusy;
+    ui["zone-up"].disabled = layoutLocked || zoneIndex <= 0;
+    ui["zone-down"].disabled = layoutLocked || zoneIndex < 0 || zoneIndex >= page.zones.length - 1;
+    ui["zone-text"].readOnly = editLocked;
+    ui["zone-text"].disabled = Boolean(waitingForOcr);
+    ui["zone-ocr-language"].disabled = layoutLocked || zoneBusy;
+    ui["zone-ocr-model"].disabled = layoutLocked || zoneBusy;
+    ui["zone-ocr-run"].disabled = layoutLocked || zoneBusy || !ui["zone-ocr-language"].value;
+    ui["zone-ocr-compare"].disabled = ui["zone-ocr-run"].disabled || !ui["zone-ocr-model"].value;
+    const recognitionLabel = ocr?.phase === "verifying" ? "verifying" : ocr?.status === "running" ? "recognizing" : "recognition_queued";
+    setText(ui["zone-ocr-run"], jobText(waitingForOcr ? recognitionLabel : "recognize"));
+    updateOcrComparison(comparison, zone, waitingForComparison, editLocked || zoneBusy || dirty);
+    ui["text-save"].disabled = editLocked || Boolean(waitingForOcr) || !dirty;
+    setText(ui["text-save"], saving === "text" ? "Guardando…" : "Guardar transcripción");
+    ui["text-discard"].hidden = !dirty;
+    ui["text-discard"].disabled = Boolean(saving);
+    ui["use-ocr-result"].hidden = dirty || !comparableOcr || ocr.result.text === (zone?.text ?? "");
+    ui["use-ocr-result"].disabled = editLocked || Boolean(waitingForOcr);
+    ui["transcription-status"].dataset.status = dirty ? "attention" : ocr?.status === "failed" ? "error" : "neutral";
+    setText(ui["transcription-status"], waitingForOcr ? jobText(ocr?.phase === "verifying" ? "verification_running"
+      : ocr?.status === "running" ? "recognition_running" : "recognition_waiting")
+      : saving === "text" ? "Guardando la transcripción…" : dirty ? "Cambios sin guardar"
+      : ocr?.status === "failed" ? ocr.error
+      : comparableOcr && ocr.result.text !== (zone?.text ?? "") ? "El resultado del OCR está disponible."
+      : comparableOcr ? "El OCR devolvió la misma transcripción."
+      : zone?.text_source === "manual" ? "Transcripción guardada"
+      : zone?.text ? "Transcripción reconocida" : "Podés transcribir ahora o hacer OCR al exportar.");
+
+    ui["export-open"].disabled = projectLocked || projectExporting;
+    setText(ui["export-open"], projectExporting ? "Exportación en curso" : "Exportar .md");
+    updateExportActivity();
   }
 
   function updateEditor(scrollToCurrent = false) {
-    const page = state.page;
-    ui["page-input"].max = state.project.total;
-    ui["prev-page"].disabled = page.number <= 1;
-    ui["next-page"].disabled = page.number >= state.project.total;
-    ui.approve.textContent = page.approved ? "Volver a revisar" : "Marcar como revisada";
-    ui.approve.disabled = state.saving || (!page.detected && page.zones.length === 0);
-    ui["save-example"].disabled = !page.approved || page.zones.length === 0;
-    ui.draw.setAttribute("aria-pressed", state.drawing);
-    ui.overlay.classList.toggle("drawing", state.drawing);
-    updateProjectStatus();
     if (scrollToCurrent) updatePageList(true);
     updateZones();
+    updateControls();
   }
 
   function setBox(node, box) {
@@ -366,10 +633,9 @@ export function startEditor(root) {
   }
 
   function updateZones() {
-    const zones = state.page.zones;
+    const zones = state.page?.zones ?? [];
     if (!zones.some((zone) => zone.id === state.selected)) state.selected = null;
-    ui["zone-count"].textContent = String(zones.length);
-    ui["zones-empty"].hidden = zones.length > 0 || state.page.detected;
+    ui["zone-count"].textContent = state.page ? String(zones.length) : "";
     const list = [];
     const boxes = [];
     zones.forEach((zone, index) => {
@@ -407,59 +673,61 @@ export function startEditor(root) {
     if (!zone) return;
     ui["zone-kind"].value = zone.kind;
     if (!state.dirty) ui["zone-text"].value = zone.text ?? "";
-    ui["zone-up"].disabled = index === 0;
-    ui["zone-down"].disabled = index === zones.length - 1;
-    ui["zone-ocr"].hidden = !["title", "text"].includes(zone.kind);
-    updateTranscriptionControls();
-  }
-
-  function updateTranscriptionControls() {
-    ui["zone-text"].readOnly = state.saving;
-    ui["zone-ocr-language"].disabled = state.saving;
-    ui["zone-ocr-run"].disabled = state.saving || state.dirty || !ui["zone-ocr-language"].value;
-    ui["text-save"].disabled = state.saving || !state.dirty;
-    ui["text-discard"].hidden = !state.dirty;
-    ui["text-discard"].disabled = state.saving;
+    ui["zone-ocr"].hidden = !state.options.ocr_kinds.includes(zone.kind);
   }
 
   function selectZone(id) {
     if (state.saving) return false;
     if (state.dirty && id !== state.selected) {
-      notice("Guardá la transcripción antes de seleccionar otra zona.", true);
       return false;
     }
     state.selected = id;
     updateZones();
+    applyOcrWhenReady();
+    updateControls();
     return true;
+  }
+
+  function indexPage(page) {
+    const project = state.project;
+    const previous = project.index[page.number];
+    project.reviewed += Number(page.approved) - Number(Boolean(previous?.approved));
+    project.index[page.number] = {
+      detected: page.detected, approved: page.approved, error: page.error,
+      needs_review: page.needs_review, reviewable: Boolean(page.detected || page.zones.length),
+    };
   }
 
   async function editPage(endpoint, values, afterSave) {
     if (state.saving) return;
     const id = state.project.id;
     const number = state.page.number;
-    state.saving = true;
-    updateTranscriptionControls();
+    state.saving = endpoint;
+    state.polling = false;
+    updateControls();
     try {
       const page = await send(`${pageUrl()}/${endpoint}`, "PUT", { revision: state.page.revision, ...values });
       if (state.project?.id !== id || state.page?.number !== number) return;
       state.page = page;
+      indexPage(page);
       afterSave?.(page);
-      notice("Guardado");
       return page;
     } catch (error) {
       notice(error.message, true);
       if (error.status === 409 && state.project?.id === id && state.page?.number === number) {
-        const latest = await api(pageUrl());
+        const latest = await api(pageUrl()).catch(() => null);
+        if (!latest) return;
         if (state.dirty && !latest.zones.some((zone) => zone.id === state.selected)) {
           notice("La zona ya no existe. Podés copiar la transcripción o descartar los cambios.", true);
         } else {
           state.page = latest;
+          indexPage(latest);
         }
       }
     } finally {
-      state.saving = false;
+      state.saving = "";
       if (state.project?.id === id && state.page?.number === number) {
-        updateEditor();
+        updateEditor(true);
         refreshProject().catch((error) => notice(error.message, true));
       }
     }
@@ -494,76 +762,155 @@ export function startEditor(root) {
   listen(ui["zone-up"], "click", () => reorder(-1));
   listen(ui["zone-down"], "click", () => reorder(1));
   function deleteSelectedZone() {
-    if (!state.selected || state.saving || state.gesture) return;
-    if (state.dirty) {
-      notice("Guardá la transcripción antes de eliminar la zona.", true);
-      return;
-    }
+    if (!state.selected || ui["zone-delete"].disabled || state.gesture) return;
     saveLayout(state.page.zones.filter((zone) => zone.id !== state.selected));
   }
 
   listen(ui["zone-delete"], "click", deleteSelectedZone);
   listen(ui.editor, "keydown", (event) => {
+    if (event.key === "Escape" && state.drawing && !state.gesture) {
+      state.drawing = false;
+      updateControls();
+      return;
+    }
     if (event.key !== "Delete" || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!state.selected || event.target.closest("input, textarea, select, [contenteditable]")) return;
     event.preventDefault();
     deleteSelectedZone();
   });
   listen(ui["zone-text"], "input", () => {
-    state.dirty = true;
-    updateTranscriptionControls();
+    const zone = state.page.zones.find((entry) => entry.id === state.selected);
+    const dirty = ui["zone-text"].value !== (zone?.text ?? "");
+    if (dirty === state.dirty) return;
+    setDirty(dirty);
+    updateControls();
   });
+  listen(ui["zone-ocr-language"], "change", updateControls);
+  listen(ui["zone-ocr-model"], "change", updateControls);
   listen(ui["text-save"], "click", () => {
-    editPage("text", { id: state.selected, text: ui["zone-text"].value }, () => { state.dirty = false; });
+    editPage("text", { id: state.selected, text: ui["zone-text"].value }, () => setDirty(false));
   });
   listen(ui["text-discard"], "click", () => {
-    state.dirty = false;
-    updateZones();
+    setDirty(false);
+    updateEditor();
     refreshProject().catch((error) => notice(error.message, true));
   });
-  listen(ui["zone-ocr-run"], "click", async () => {
-    if (state.saving || state.dirty || state.gesture) return;
-    const zone = state.page.zones.find((entry) => entry.id === state.selected);
-    if (!zone || !["title", "text"].includes(zone.kind)) return;
 
-    const navigation = state.navigation;
-    const number = state.page.number;
-    const isCurrentPage = () => state.navigation === navigation && state.page?.number === number;
-    const button = ui["zone-ocr-run"];
-    state.saving = true;
-    button.textContent = "Reconociendo…";
-    updateTranscriptionControls();
+  function isPendingTask(task) {
+    return task?.status === "queued" || task?.status === "running";
+  }
+
+  function selectedOcrTask(kind = "recognize") {
+    return state.page?.ocr_tasks.find((task) => task.kind === kind && task.zone_id === state.selected);
+  }
+
+  function zoneOcrComparison() {
+    const comparison = selectedOcrTask("compare");
+    const recognition = selectedOcrTask();
+    const verification = recognition?.result?.verification;
+    if (!verification || (comparison && comparison.id >= recognition.id)) return comparison;
+    return { id: recognition.id, status: verification.error ? "failed" : "completed",
+      result: verification.error ? null : { ...verification, zone: recognition.result.zone }, error: verification.error };
+  }
+
+  function ocrRequestKey() {
+    return `${state.project.id}/${state.page.number}/${state.selected}`;
+  }
+
+  function ocrResultMatchesZone(task, zone) {
+    const original = task?.result?.zone;
+    return Boolean(original && zone && original.id === zone.id && original.kind === zone.kind &&
+      (original.text ?? "") === (zone.text ?? "") && original.box.every((value, index) => value === zone.box[index]));
+  }
+
+  function updateOcrComparison(task, zone, waiting, locked) {
+    const current = ocrResultMatchesZone(task, zone);
+    const error = task?.status === "failed";
+    ui["ocr-comparison"].hidden = !waiting && !error && !current;
+    ui["ocr-comparison-results"].hidden = !current || waiting;
+    ui["ocr-comparison-status"].dataset.status = error && !waiting ? "error" : "neutral";
+    let status = "";
+    if (waiting) {
+      status = jobText(task?.status === "running" ? "comparison_running" : "comparison_queued");
+    } else if (error) {
+      status = task.error;
+    } else if (current) {
+      const { agreement, tesseract, ollama } = task.result;
+      if (!tesseract && !ollama) status = jobText("comparison_empty");
+      else status = jobText(agreement ? "comparison_match" : "comparison_mismatch");
+    }
+    setText(ui["ocr-comparison-status"], status || "");
+    if (!current || waiting) return;
+
+    const result = task.result;
+    setText(ui["ocr-comparison-tesseract"], result.tesseract || jobText("empty_reading"));
+    setText(ui["ocr-comparison-model"], `Ollama · ${result.model}`);
+    setText(ui["ocr-comparison-ollama"], result.ollama || jobText("empty_reading"));
+    ui["use-ollama-result"].hidden = !result.ollama || result.ollama === (zone.text ?? "");
+    ui["use-ollama-result"].disabled = locked;
+  }
+
+  function useOcrResult(task, text = task?.result?.text) {
+    const zone = state.page?.zones.find((entry) => entry.id === state.selected);
+    if (!ocrResultMatchesZone(task, zone) || !text || text === (zone.text ?? "")) return;
+    ui["zone-text"].value = text;
+    setDirty(true);
+  }
+
+  function applyOcrWhenReady() {
+    const task = selectedOcrTask();
+    if (!task || isPendingTask(task) || state.dirty || state.saving || state.gesture || exportIsActive(state.project)) return;
+    if (autoApplyOcr.delete(task.id) && task.result?.verification?.agreement !== false) useOcrResult(task);
+  }
+
+  listen(ui["use-ocr-result"], "click", () => {
+    useOcrResult(selectedOcrTask());
+    updateControls();
+  });
+  listen(ui["use-ollama-result"], "click", () => {
+    const task = zoneOcrComparison();
+    useOcrResult(task, task?.result?.ollama);
+    updateControls();
+  });
+
+  async function startZoneOcr(kind) {
+    const key = ocrRequestKey();
+    const projectId = state.project.id;
+    const { number, revision } = state.page;
+    const zoneId = state.selected;
+    const isCurrentPage = () => state.project?.id === projectId && state.page?.number === number;
+    schedulingOcr.set(key, kind);
+    state.polling = false;
+    updateControls();
     try {
-      const { text } = await send(`${pageUrl()}/recognize`, "POST", {
-        revision: state.page.revision, id: zone.id, language: ui["zone-ocr-language"].value,
-      });
-      if (!isCurrentPage()) return;
-      ui["zone-text"].value = text;
-      state.dirty = text !== (zone.text ?? "");
-      notice(state.dirty ? "Texto reconocido. Guardá la transcripción para conservarlo." : "El OCR devolvió la misma transcripción.");
+      const settings = { revision, id: zoneId, language: ui["zone-ocr-language"].value };
+      if (kind === "compare") Object.assign(settings, { compare: true, model: ui["zone-ocr-model"].value });
+      else settings.verify_ocr = true;
+      const task = await send(`${pageUrl(number, projectId)}/recognize`, "POST", settings);
+      if (isCurrentPage()) {
+        if (task.kind === "recognize" && state.selected === zoneId) autoApplyOcr.add(task.id);
+        state.page.ocr_tasks = [task, ...state.page.ocr_tasks.filter((entry) => entry.zone_id !== zoneId || entry.kind !== kind)];
+      }
     } catch (error) {
       if (isCurrentPage()) notice(error.message, true);
     } finally {
-      state.saving = false;
-      button.textContent = "Rehacer OCR";
-      updateTranscriptionControls();
-      refreshProject().catch((error) => notice(error.message, true));
+      schedulingOcr.delete(key);
+      if (isCurrentPage()) {
+        updateControls();
+        refreshProject(true).catch((error) => notice(error.message, true));
+      }
     }
-  });
+  }
+  listen(ui["zone-ocr-run"], "click", () => startZoneOcr("recognize"));
+  listen(ui["zone-ocr-compare"], "click", () => startZoneOcr("compare"));
   listen(ui.approve, "click", async () => {
-    if (state.dirty) return notice("Guardá la transcripción antes de revisar la página.", true);
     const page = await editPage("review", { approved: !state.page.approved });
-    if (page?.approved) await showPage(page.number + 1);
+    if (page?.approved) await openNextPending(true);
   });
 
   listen(ui.draw, "click", () => {
     state.drawing = !state.drawing;
-    updateEditor();
-  });
-  listen(ui.zoom, "click", () => {
-    const active = ui.paper.classList.toggle("zoom");
-    ui.zoom.setAttribute("aria-pressed", active);
-    ui.zoom.textContent = active ? "Ajustar" : "Ampliar";
+    updateControls();
   });
 
   function point(event) {
@@ -573,17 +920,17 @@ export function startEditor(root) {
   }
 
   listen(ui.overlay, "pointerdown", (event) => {
-    if (event.button !== 0 || state.saving) return;
+    if (event.button !== 0 || state.gesture || state.loadingPage || state.saving) return;
     const start = point(event);
     const target = event.target.closest("[data-zone]");
-    if (state.drawing && !state.dirty) {
+    if (state.drawing && !ui.draw.disabled) {
       const box = element("div", "zone");
       box.dataset.kind = "text";
       setBox(box, [...start, ...start]);
       ui.overlay.append(box);
       state.gesture = { mode: "draw", box, start, position: [...start, ...start] };
     } else if (target) {
-      if (!selectZone(target.dataset.zone) || state.dirty) return;
+      if (!selectZone(target.dataset.zone) || ui["zone-delete"].disabled) return;
       ui.overlay.focus({ preventScroll: true });
       const zone = state.page.zones.find((entry) => entry.id === target.dataset.zone);
       const box = ui.overlay.querySelector(`[data-zone="${zone.id}"]`);
@@ -596,6 +943,7 @@ export function startEditor(root) {
     event.preventDefault();
     state.gesture.pointer = event.pointerId;
     ui.overlay.setPointerCapture(event.pointerId);
+    updateControls();
   });
 
   listen(ui.overlay, "pointermove", (event) => {
@@ -647,44 +995,57 @@ export function startEditor(root) {
     const row = event.target.closest("[data-number]");
     if (row) showPage(Number(row.dataset.number));
   });
-  listen(ui["page-filter"], "change", () => updatePageList(true));
+  listen(ui["page-filter"], "change", () => {
+    updatePageList(true);
+    updateControls();
+  });
   listen(ui["page-input"], "change", (event) => showPage(Number(event.target.value)));
-  listen(ui["prev-page"], "click", () => showPage(state.page.number - 1));
-  listen(ui["next-page"], "click", () => showPage(state.page.number + 1));
+  listen(ui["prev-page"], "click", () => showPage(adjacentPage(-1)));
+  listen(ui["next-page"], "click", () => showPage(adjacentPage(1)));
+  listen(ui["next-pending"], "click", () => openNextPending());
 
-  async function job(endpoint, data) {
+  async function projectAction(endpoint, data, action, label) {
+    if (state.projectTask) return;
+    const id = state.project.id;
+    state.projectTask = { id, endpoint, action, label };
+    state.polling = false;
+    updateControls();
     try {
-      await send(`${projectUrl()}/${endpoint}`, "POST", data);
-      await refreshProject();
+      const result = await send(`${projectUrl(id)}/${endpoint}`, "POST", data);
+      if (state.project?.id !== id) return;
+      if (endpoint !== "examples" || data.action === "save") {
+        state.project = { ...state.project, ...result };
+        updatePageList();
+      }
+      if (data.action === "save") notice("Ejemplo guardado");
+      if (data.action === "apply") {
+        state.project.examples_task = result;
+        notice(result.status === "failed" ? result.error : jobText("examples_queued"), result.status === "failed");
+      }
     } catch (error) {
-      notice(error.message, true);
+      if (state.project?.id === id) notice(error.message, true);
+    } finally {
+      state.projectTask = null;
+      updateControls();
+      refreshProject(true).catch((error) => notice(error.message, true));
     }
   }
 
-  listen(ui.detect, "click", () => {
-    if (state.page) job("detect", { scope: "page", page: state.page.number });
-  });
+  listen(ui.detect, "click", () => projectAction("detect", { scope: "page", page: state.page.number }, "page", "Agregando página a la cola…"));
   listen(ui["detect-book"], "click", () => {
     if (!state.page) return;
     const scope = state.project.detected === state.project.total ? "book" : "pending";
-    job("detect", { scope, page: state.page.number });
+    projectAction("detect", { scope, page: state.page.number }, "batch", "Preparando la cola de detección…");
   });
-  listen(ui.pause, "click", () => job("queue", { action: state.project.mode === "paused" ? "resume" : "pause" }));
-  listen(ui.cancel, "click", () => job("queue", { action: "cancel" }));
-
-  async function examples(action) {
-    try {
-      const result = await send(`${projectUrl()}/examples`, "POST", { action, page: state.page.number });
-      if (action === "save") notice("Ejemplo guardado");
-      else notice(result.changed ? `Sugerencias nuevas en ${result.changed} páginas` : "Sin coincidencias claras para actualizar");
-      await refreshProject();
-    } catch (error) {
-      notice(error.message, true);
-    }
-  }
-
-  listen(ui["save-example"], "click", () => examples("save"));
-  listen(ui["apply-examples"], "click", () => examples("apply"));
+  listen(ui.pause, "click", () => {
+    const paused = state.project.mode === "paused";
+    projectAction("queue", { action: paused ? "resume" : "pause" }, "queue", paused ? "Reanudando detección…" : "Pausando detección…");
+  });
+  listen(ui.cancel, "click", () => projectAction("queue", { action: "cancel" }, "queue", "Cancelando detección…"));
+  listen(ui["save-example"], "click", () =>
+    projectAction("examples", { action: "save", page: state.page.number }, "examples", "Guardando ejemplo…"));
+  listen(ui["apply-examples"], "click", () =>
+    projectAction("examples", { action: "apply", page: state.page.number }, "examples", "Aplicando ejemplos…"));
 
   function createOption(value, label) {
     const option = element("option", "", label);
@@ -701,6 +1062,8 @@ export function startEditor(root) {
       select.replaceChildren(...options.languages.map((language) => createOption(language, languageNames[language] || language)));
       if (preferred) select.value = preferred;
     }
+    const models = { "qwen3.5:4b": "Qwen 3.5 (4B)", "glm-ocr:q8_0": "GLM-OCR (Q8)" };
+    ui["zone-ocr-model"].replaceChildren(...options.ollama_models.map((model) => createOption(model, models[model] || model)));
     for (const [id, name] of Object.entries(options.kinds)) {
       if (id === "ignore") continue;
       const label = element("label", "check", name);
@@ -742,23 +1105,127 @@ export function startEditor(root) {
   }
 
   function updateExportActivity() {
-    const activity = exportsByProject.get(state.project?.id);
-    ui["export-activity"].textContent = activity?.message || "";
-    ui["export-activity"].hidden = !activity?.message;
-    ui["latest-download"].hidden = !activity?.result;
-    if (activity?.result) {
-      ui["latest-download"].href = activity.result.url;
-      ui["latest-download"].download = activity.result.filename;
+    const project = state.project;
+    const latest = project.exports[0];
+    const completed = project.exports.find((task) => task.status === "completed");
+    const blocked = state.dirty ? "Guardá o descartá el borrador para exportar."
+      : schedulingExports.has(project.id) ? "Agregando exportación a la cola…" : "";
+    const message = blocked || (latest ? exportTaskMessage(latest) : "");
+    setText(ui["export-activity"], message);
+    ui["export-activity"].dataset.status = blocked ? "attention" : jobColors[latest?.status] || "";
+    ui["export-activity"].hidden = !message;
+    ui["latest-download"].hidden = !completed;
+    if (completed) {
+      ui["latest-download"].href = exportDownloadUrl(completed.result);
+      ui["latest-download"].download = completed.result.filename;
     }
+    if (jobsDialog.open) renderExportJobs();
+  }
+
+  const jobColors = { queued: "queued", running: "busy", completed: "approved", failed: "error" };
+  const jobLabels = jobMessages.statuses;
+  const jobDate = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
+  let renderedJobs = "";
+  let previewRequest = 0;
+
+  function exportIsActive(project) {
+    return schedulingExports.has(project.id) || project.exports.some(isPendingTask);
+  }
+
+  function exportTaskMessage(task) {
+    if (task.status === "failed") return task.error;
+    if (task.status === "completed") return jobText("export_completed");
+    if (task.status === "queued") return jobText("export_queued");
+    if (task.phase === "preparing") return jobText("export_prepared", task);
+    if (task.phase === "verifying") return jobText("export_checking", task);
+    if (task.phase !== "rendering") return jobText("export_preparing");
+    return jobText("export_processed", task);
+  }
+
+  function exportDownloadUrl(result) {
+    return `${projectUrl()}/exports/${result.key}/download`;
+  }
+
+  function renderExportJobs() {
+    const { exports: jobs, id } = state.project;
+    const renderKey = JSON.stringify([id, jobs]);
+    if (renderKey === renderedJobs) return;
+    renderedJobs = renderKey;
+    const list = ui["export-jobs-list"];
+    const focus = list.contains(document.activeElement) ? document.activeElement.dataset.job : null;
+    const rows = jobs.map((task) => {
+      const row = element("article", "job-row");
+      const heading = element("div", "job-heading");
+      const label = element("span", "state-label", jobLabels[task.status]);
+      label.dataset.status = jobColors[task.status];
+      heading.append(element("strong", "", task.result?.filename || `${task.total} ${task.total === 1 ? "página" : "páginas"} · Markdown`), label);
+      const date = element("time", "small muted", jobDate.format(new Date(task.created_at)));
+      date.dateTime = task.created_at;
+      row.append(heading, date);
+      if (task.status !== "completed") row.append(element("p", "hint", exportTaskMessage(task)));
+      const verification = task.result?.verification;
+      if (verification) row.append(element("p", "hint", jobText("export_report", verification)));
+      if (task.status === "running" && task.phase) {
+        const progress = element("progress");
+        progress.value = task.processed;
+        progress.max = task.total;
+        progress.setAttribute("aria-label", task.phase === "preparing" ? "Páginas preparadas" : "Páginas procesadas");
+        row.append(progress);
+      }
+      if (task.result) {
+        const actions = element("div", "actions");
+        const preview = element("button", "", "Vista previa");
+        preview.dataset.job = task.id;
+        const download = element("a", "button", "Descargar .md");
+        download.href = exportDownloadUrl(task.result);
+        download.download = task.result.filename;
+        download.dataset.job = `download-${task.id}`;
+        actions.append(preview, download);
+        row.append(actions);
+      }
+      return row;
+    });
+    list.replaceChildren(...rows);
+    if (focus) list.querySelector(`[data-job="${focus}"]`)?.focus({ preventScroll: true });
+    ui["export-jobs-empty"].hidden = jobs.length > 0;
+  }
+
+  function openExportJobs() {
+    ui["export-result"].hidden = true;
+    ui["export-preview-status"].hidden = true;
+    renderExportJobs();
+    jobsDialog.showModal();
   }
 
   function showExportResult(result) {
     ui["export-path"].textContent = result.path;
-    ui["markdown-preview"].textContent = result.markdown.slice(0, 12000);
-    ui.download.href = result.url;
+    ui["markdown-preview"].textContent = result.markdown;
+    ui.download.href = exportDownloadUrl(result);
     ui.download.download = result.filename;
     ui["export-result"].hidden = false;
+    ui["export-result"].scrollIntoView({ block: "nearest" });
   }
+
+  listen(ui["export-jobs-open"], "click", openExportJobs);
+  listen(ui["export-jobs-close"], "click", () => jobsDialog.close());
+  listen(jobsDialog, "close", () => { previewRequest++; });
+  listen(ui["export-jobs-list"], "click", async (event) => {
+    const button = event.target.closest("button[data-job]");
+    if (!button) return;
+    const request = ++previewRequest;
+    const status = ui["export-preview-status"];
+    status.hidden = false;
+    setText(status, "Cargando vista previa…");
+    ui["export-result"].hidden = true;
+    try {
+      const task = await api(`${projectUrl()}/jobs/${button.dataset.job}`);
+      if (request !== previewRequest) return;
+      if (task.result) showExportResult(task.result);
+      status.hidden = true;
+    } catch (error) {
+      if (request === previewRequest) setText(status, error.message);
+    }
+  });
 
   function updateExportDialog() {
     const project = state.project;
@@ -779,7 +1246,11 @@ export function startEditor(root) {
     exportDialog.setAttribute("aria-describedby", unreviewed > 0
       ? "unreviewed-count export-preparation export-count" : "export-count");
     ui["export-run"].textContent = unreviewed > 0 ? "Aprobar y exportar .md" : "Exportar .md";
-    ui["export-run"].disabled = !pages;
+    const hint = !pages ? "Elegí al menos una página válida para exportar."
+      : !ui["ocr-language"].value ? "No hay un idioma de OCR disponible." : "";
+    setText(ui["export-hint"], hint);
+    ui["export-hint"].hidden = !hint;
+    ui["export-run"].disabled = Boolean(hint) || exportIsActive(project);
 
     ui["unreviewed-count"].textContent = unreviewed === 1
       ? "Hay 1 página sin revisar en la exportación."
@@ -794,21 +1265,13 @@ export function startEditor(root) {
   }
 
   function openExport() {
-    if (!state.project) return;
-    if (exportingProject === state.project.id) return exportDialog.showModal();
-    if (exportingProject) return notice("Ya hay una exportación en curso en otro proyecto.");
-    if (state.saving) return notice("Esperá a que se guarden los cambios antes de exportar.");
-    if (state.dirty) return notice("Guardá la transcripción antes de exportar.", true);
+    if (!state.project || ui["export-open"].disabled) return;
     if (exportScopeProject !== state.project.id) {
       ui["export-all"].checked = true;
       ui["export-range"].value = "";
       exportScopeProject = state.project.id;
     }
-    ui["export-close"].textContent = "Cancelar";
-    ui["export-result"].hidden = true;
     ui["export-status"].hidden = true;
-    const previous = exportsByProject.get(state.project.id)?.result;
-    if (previous) showExportResult(previous);
     updateExportDialog();
     exportDialog.showModal();
   }
@@ -817,58 +1280,49 @@ export function startEditor(root) {
   listen(ui["export-close"], "click", () => exportDialog.close());
   listen(ui["export-scope"], "change", updateExportDialog);
   listen(ui["export-range"], "input", updateExportDialog);
+  listen(ui["ocr-language"], "change", updateExportDialog);
   listen(ui["export-form"], "submit", async (event) => {
     event.preventDefault();
-    if (exportingProject || ui["export-run"].disabled) return;
+    if (ui["export-run"].disabled) return;
     const id = state.project.id;
     const status = ui["export-status"];
     const ignored = Array.from(ui["export-categories"].querySelectorAll("input:not(:checked)"), (checkbox) => checkbox.value);
     const pages = exportPageNumbers(state.project.total);
     if (!pages) return;
-    const { unreviewed, missingLayout } = pendingExportPages(state.project, pages);
+    const { unreviewed } = pendingExportPages(state.project, pages);
     const settings = {
       language: ui["ocr-language"].value,
       ignored,
       force_ocr: ui["force-ocr"].checked,
+      verify_ocr: ui["verify-ocr"].checked,
       confirmed_unreviewed: unreviewed,
     };
     if (ui["export-selected"].checked) settings.page_numbers = pages;
-    exportingProject = id;
-    ui["export-result"].hidden = true;
+    schedulingExports.add(id);
+    status.hidden = true;
     ui["export-run"].disabled = true;
-    ui["export-scope"].disabled = ui["export-range"].disabled = true;
-    ui["ocr-language"].disabled = ui["export-categories"].disabled = ui["force-ocr"].disabled = true;
-    status.textContent = missingLayout > 0
-      ? "Detectando las zonas pendientes y preparando el Markdown…"
-      : "Reconociendo las zonas seleccionadas antes de guardar el Markdown…";
-    status.hidden = false;
-    exportsByProject.set(id, { message: "Exportando Markdown…" });
-    updateExportActivity();
-    ui["export-close"].textContent = "Cerrar";
-    exportDialog.close();
+    updateControls();
     try {
-      const result = await send(`${projectUrl(id)}/export`, "POST", settings);
-      result.url = `${projectUrl(id)}/exports/${result.key}/download`;
-      exportsByProject.set(id, { message: "Markdown guardado", result });
-      if (state.project?.id === id) showExportResult(result);
-      status.hidden = true;
-      const link = element("a");
-      link.href = result.url;
-      link.download = result.filename;
-      root.append(link);
-      link.click();
-      link.remove();
+      const task = await send(`${projectUrl(id)}/export`, "POST", settings);
+      if (state.project?.id !== id) return;
+      state.project.exports = [task, ...state.project.exports.filter((job) => job.id !== task.id)];
+      if (exportDialog.open) {
+        exportDialog.close();
+        openExportJobs();
+      }
     } catch (error) {
-      exportsByProject.set(id, { message: error.message });
-      if (state.project?.id === id) status.textContent = error.message;
+      if (state.project?.id === id) {
+        status.dataset.status = "error";
+        setText(status, error.message);
+        status.hidden = false;
+        if (!exportDialog.open) notice(error.message, true);
+      }
     } finally {
-      exportingProject = null;
-      ui["export-scope"].disabled = false;
-      ui["ocr-language"].disabled = ui["export-categories"].disabled = ui["force-ocr"].disabled = false;
-      updateExportActivity();
+      schedulingExports.delete(id);
+      updateControls();
       if (state.project?.id === id) {
         updateExportDialog();
-        refreshProject().catch((error) => notice(error.message, true));
+        refreshProject(true).catch((error) => notice(error.message, true));
       }
     }
   });
@@ -877,12 +1331,13 @@ export function startEditor(root) {
       state.options = await api("/api/options");
       if (signal.aborted) return;
       exportOptions();
+      ui["open-pdf-button"].disabled = ui["open-first-pdf"].disabled = false;
       listen(window, "hashchange", restoreRoute);
       await restoreRoute();
       if (signal.aborted) return;
       pollTimer = setInterval(() => {
-        if (state.project && state.page && !document.hidden) refreshProject().catch(console.error);
-        if (!state.project && !document.hidden && ui["project-grid"].textContent.includes("Detectando")) refreshHome().catch(console.error);
+        if (state.project && !document.hidden) refreshProject().catch(console.error);
+        if (!state.project && !document.hidden && state.homeProjects.some((project) => project.mode === "running")) refreshHome().catch(console.error);
       }, 1400);
     } catch (error) {
       if (!signal.aborted) notice(error.message, true);

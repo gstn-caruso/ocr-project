@@ -1,0 +1,12 @@
+#!/usr/bin/env ruby
+require "bundler/setup"
+require "sidekiq/api"
+require "socket"
+
+Sidekiq.configure_client { |config| config.redis = { path: ENV.fetch("OCR_REDIS_SOCKET") } }
+hostname = Socket.gethostname
+cutoff = Time.now.to_f - 20
+ready = Sidekiq::ProcessSet.new(false).any? do |worker|
+  worker["hostname"] == hostname && worker["beat"].to_f >= cutoff && !worker.stopping?
+end
+abort "Sidekiq todavía no reporta actividad." unless ready

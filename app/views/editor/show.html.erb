@@ -1,8 +1,12 @@
   <header class="masthead">
     <a href="#" class="brand" aria-label="Mesa OCR, proyectos"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
-    <span class="local">Procesamiento local</span>
+    <div class="masthead-actions">
+      <span class="local">Procesamiento local</span>
+      <%= link_to t("admin.title"), admin_path(locale: I18n.locale), class: "button" %>
+    </div>
   </header>
   <div id="notice" role="status" hidden></div>
+  <p id="route-status" class="route-status" role="status" hidden></p>
   <main id="home" class="home">
     <section class="home-heading">
       <div>
@@ -12,75 +16,146 @@
       <div class="home-actions">
         <button type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
         <button id="delete-all-projects" class="danger" hidden>Eliminar todos</button>
-        <label class="button primary" id="open-pdf-label" for="open-pdf"><span class="plus-icon" aria-hidden="true"></span> Abrir PDF</label>
-        <input id="open-pdf" type="file" accept="application/pdf,.pdf" class="visually-hidden">
+        <button type="button" class="primary open-pdf-button" id="open-pdf-button" disabled><span class="plus-icon" aria-hidden="true"></span><span id="open-pdf-label">Abrir PDF</span></button>
+        <input id="open-pdf" type="file" accept="application/pdf,.pdf" hidden>
       </div>
     </section>
     <div id="project-grid" class="project-grid" aria-label="Proyectos guardados"></div>
     <section id="empty-projects" class="empty-projects" hidden>
       <span class="document-icon" aria-hidden="true"></span>
       <h2>Todavía no hay proyectos</h2>
-      <p>Abrí un PDF para empezar.</p>
+      <button type="button" id="open-first-pdf" disabled>Abrir un PDF</button>
     </section>
   </main>
 
-  <main id="editor" class="editor" hidden>
+  <main id="editor" class="editor"
+      data-job-messages="<%= t("jobs.editor").merge(import_error: t("jobs.errors.importing"), statuses: t("jobs.statuses")).to_json %>" hidden>
     <header class="editor-header">
       <div class="document">
         <a href="#" class="back" aria-label="Volver a proyectos"><span aria-hidden="true">←</span> Proyectos</a>
         <div class="document-meta">
           <h1 id="document-title"></h1>
-          <span id="document-progress" class="small muted"></span>
+          <div class="document-progress">
+            <progress id="document-progress" aria-label="Páginas revisadas"></progress>
+            <span id="document-progress-label" class="small muted"></span>
+          </div>
         </div>
       </div>
-      <div class="actions">
-        <button id="pause" hidden>Pausar</button>
-        <button id="cancel" hidden>Cancelar</button>
-        <button id="detect">Detectar página</button>
-        <button id="detect-book">Detectar todo el PDF</button>
-        <span id="export-activity" class="small muted" role="status" hidden></span>
-        <a id="latest-download" class="button" download hidden>Descargar .md</a>
-        <button id="export-open" type="button" class="primary">Exportar .md</button>
+      <div class="export-header">
+        <div class="actions">
+          <a id="latest-download" class="button" download hidden>Descargar .md</a>
+          <button id="export-jobs-open" type="button" aria-describedby="export-activity">Exportaciones</button>
+          <button id="export-open" type="button" class="primary" aria-describedby="export-activity">Exportar .md</button>
+        </div>
+        <p id="export-activity" class="small" role="status" hidden></p>
       </div>
     </header>
-    <div class="workspace">
-      <aside class="pages" aria-label="Páginas">
+    <div id="workspace" class="workspace">
+      <aside id="pages-panel" class="pages" aria-label="Páginas">
         <div class="panel-heading"><h2>Páginas</h2><span id="page-count" class="panel-count"></span></div>
         <label class="visually-hidden" for="page-filter">Filtrar páginas</label>
         <select id="page-filter">
           <option value="all">Todas</option>
           <option value="review">Por revisar</option>
           <option value="undetected">Sin detectar</option>
+          <option value="queued">En cola</option>
           <option value="attention">Con alertas</option>
         </select>
+        <p id="page-list-empty" class="hint" hidden>No hay páginas con este filtro.</p>
         <div id="page-list" class="page-list"></div>
+        <button id="next-pending" type="button" aria-describedby="pending-hint" disabled>Siguiente pendiente <span aria-hidden="true">→</span></button>
+        <p id="pending-hint" class="hint" hidden></p>
       </aside>
 
-      <section class="viewer" aria-label="Visor del PDF">
+      <div id="pages-resize" class="panel-resize" role="separator" aria-orientation="vertical" aria-label="Ancho del panel de páginas" aria-controls="pages-panel" tabindex="0" title="Arrastrá o usá las flechas · Doble clic para restablecer"></div>
+
+      <section id="viewer" class="viewer" aria-label="Visor del PDF">
         <div class="viewer-toolbar">
           <div class="page-navigation" role="group" aria-label="Navegación de páginas">
-            <button id="prev-page" aria-label="Página anterior">‹</button>
+            <button id="prev-page" aria-label="Página anterior" disabled>‹</button>
             <label class="visually-hidden" for="page-input">Número de página</label>
-            <input id="page-input" type="number" min="1" value="1">
-            <button id="next-page" aria-label="Página siguiente">›</button>
+            <input id="page-input" type="number" min="1" value="1" disabled>
+            <span id="page-total" class="small muted" aria-hidden="true"></span>
+            <button id="next-page" aria-label="Página siguiente" disabled>›</button>
           </div>
-          <span id="page-state" class="page-state"></span>
           <div class="viewer-actions">
-            <button id="draw" aria-pressed="false">Dibujar zona</button>
-            <button id="zoom" aria-pressed="false">Ampliar</button>
+            <button id="toggle-spread" type="button" aria-pressed="false" aria-controls="page-spread" disabled>Doble página</button>
+            <button id="draw" aria-pressed="false" disabled>Dibujar zona</button>
+            <div class="zoom-controls" role="group" aria-label="Zoom de la vista previa" aria-describedby="zoom-hint" title="Usá la rueda sobre el PDF para cambiar el zoom">
+              <span id="zoom-hint" class="visually-hidden">Usá la rueda sobre el PDF para cambiar el zoom y Mayús + rueda para desplazarte.</span>
+              <button id="zoom-out" type="button" aria-label="Alejar PDF" title="Alejar" disabled>−</button>
+              <label class="visually-hidden" for="zoom">Zoom del PDF</label>
+              <select id="zoom" disabled>
+                <option value="page">Ajustar página</option>
+                <option value="width">Ajustar ancho</option>
+                <option value="25">25 %</option>
+                <option value="50">50 %</option>
+                <option value="75">75 %</option>
+                <option value="100">100 %</option>
+                <option value="125">125 %</option>
+                <option value="150">150 %</option>
+                <option value="200">200 %</option>
+                <option value="250">250 %</option>
+                <option id="custom-zoom" value="custom" hidden></option>
+              </select>
+              <button id="zoom-in" type="button" aria-label="Acercar PDF" title="Acercar" disabled>+</button>
+            </div>
           </div>
         </div>
+        <div id="page-guidance" class="page-guidance">
+          <div class="guidance-message" role="status">
+            <span id="page-state" class="state-label"></span>
+            <p id="page-hint" class="hint"></p>
+          </div>
+          <button id="detect" type="button" aria-describedby="page-hint" disabled>Detectar página</button>
+        </div>
         <div id="canvas-scroll" class="canvas-scroll">
-          <div id="paper" class="paper" hidden>
-            <img id="page-image" alt="Página del PDF" draggable="false">
-            <div id="overlay" class="overlay" tabindex="-1"></div>
+          <div id="canvas-placeholder" class="canvas-placeholder">
+            <div class="placeholder-card">
+              <span class="document-icon" aria-hidden="true"></span>
+              <p id="canvas-status" role="status"></p>
+              <button id="retry-page" type="button" hidden>Volver a cargar</button>
+            </div>
+          </div>
+          <div id="page-spread" class="page-spread" hidden>
+            <div class="preview-page" hidden>
+              <button type="button" class="preview-page-label"></button>
+              <div id="paper" class="paper">
+                <img id="page-image" alt="Página del PDF" draggable="false" hidden>
+                <div class="preview-page-feedback">
+                  <p class="preview-page-status hint" role="status"></p>
+                  <button type="button" class="preview-retry" hidden>Reintentar</button>
+                </div>
+                <div id="overlay" class="overlay" tabindex="-1"></div>
+              </div>
+            </div>
+            <div class="preview-page" hidden>
+              <button type="button" class="preview-page-label"></button>
+              <div id="paired-paper" class="paper">
+                <img id="paired-image" alt="Página del PDF" draggable="false" hidden>
+                <div class="preview-page-feedback">
+                  <p class="preview-page-status hint" role="status"></p>
+                  <button type="button" class="preview-retry" hidden>Reintentar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="detection-bar">
+          <p id="queue-status" class="hint" role="status"></p>
+          <div class="actions">
+            <button id="pause" type="button" aria-describedby="queue-status" hidden>Pausar</button>
+            <button id="cancel" type="button" aria-describedby="queue-status" hidden>Cancelar detección</button>
+            <button id="detect-book" type="button" aria-describedby="queue-status" disabled>Detectar todo el PDF</button>
           </div>
         </div>
       </section>
 
-      <aside class="inspector" aria-label="Zonas de la página">
+      <div id="inspector-resize" class="panel-resize" role="separator" aria-orientation="vertical" aria-label="Ancho del panel de zonas" aria-controls="inspector-panel" tabindex="0" title="Arrastrá o usá las flechas · Doble clic para restablecer"></div>
+
+      <aside id="inspector-panel" class="inspector" aria-label="Zonas de la página">
         <div class="panel-heading"><h2>Zonas</h2><span id="zone-count" class="panel-count"></span></div>
-        <p id="zones-empty" class="hint" hidden>Usá <strong>Detectar página</strong> o dibujá un recuadro.</p>
+        <p id="zones-empty" class="hint" hidden></p>
         <div id="zone-list" class="zone-list" aria-label="Orden de lectura"></div>
         <section id="zone-details" class="zone-details" hidden>
           <label for="zone-kind">Categoría</label>
@@ -91,21 +166,41 @@
             <button id="zone-delete" class="danger" aria-keyshortcuts="Delete" title="Eliminar zona (Supr)">Eliminar</button>
           </div>
           <label for="zone-text">Transcripción</label>
-          <textarea id="zone-text" rows="4" placeholder="El editor reconoce esta zona al exportar."></textarea>
+          <textarea id="zone-text" rows="4" aria-describedby="transcription-status" placeholder="El texto se reconocerá al exportar."></textarea>
           <div id="zone-ocr" class="zone-ocr" hidden>
             <label for="zone-ocr-language" class="visually-hidden">Idioma del OCR de la zona</label>
             <select id="zone-ocr-language"></select>
-            <button type="button" id="zone-ocr-run">Rehacer OCR</button>
+            <button type="button" id="zone-ocr-run"><%= t("jobs.editor.recognize") %></button>
+            <label for="zone-ocr-model" class="visually-hidden">Modelo de Ollama</label>
+            <select id="zone-ocr-model"></select>
+            <button type="button" id="zone-ocr-compare"><%= t("jobs.editor.compare") %></button>
           </div>
-          <button id="text-save">Guardar transcripción</button>
+          <p id="transcription-status" class="hint" role="status"></p>
+          <section id="ocr-comparison" class="ocr-comparison" aria-label="Comparación de OCR" hidden>
+            <p id="ocr-comparison-status" class="hint" role="status"></p>
+            <div id="ocr-comparison-results" hidden>
+              <h3>Tesseract</h3>
+              <pre id="ocr-comparison-tesseract"></pre>
+              <h3 id="ocr-comparison-model">Ollama</h3>
+              <pre id="ocr-comparison-ollama"></pre>
+              <button id="use-ollama-result" type="button" hidden><%= t("jobs.editor.use_ollama") %></button>
+            </div>
+          </section>
+          <button id="use-ocr-result" type="button" hidden>Usar texto reconocido</button>
+          <button id="text-save" aria-describedby="transcription-status" disabled>Guardar transcripción</button>
           <button type="button" id="text-discard" hidden>Descartar cambios</button>
         </section>
         <div class="review-footer">
-          <div class="example-actions">
-            <button id="save-example" title="Usar esta página revisada para sugerir categorías en páginas parecidas">Guardar ejemplo</button>
-            <button id="apply-examples" title="Sugerir categorías en las páginas detectadas que siguen sin revisar">Aplicar ejemplos</button>
-          </div>
-          <button id="approve" class="primary">Marcar como revisada</button>
+          <p id="review-hint" class="hint" role="status"></p>
+          <button id="approve" class="primary" aria-describedby="review-hint" disabled>Marcar como revisada</button>
+          <details class="examples">
+            <summary>Ejemplos <span id="example-count" class="panel-count"></span></summary>
+            <p id="examples-hint" class="hint" role="status"></p>
+            <div class="example-actions">
+              <button id="save-example" aria-describedby="examples-hint" disabled>Guardar ejemplo</button>
+              <button id="apply-examples" aria-describedby="examples-hint" disabled>Aplicar ejemplos</button>
+            </div>
+          </details>
         </div>
       </aside>
     </div>
@@ -147,14 +242,26 @@
       <select id="ocr-language" required></select>
       <fieldset id="export-categories"><legend>Categorías para incluir</legend></fieldset>
       <label class="check"><input id="force-ocr" type="checkbox"> Hacer OCR desde la imagen</label>
+      <label class="check"><input id="verify-ocr" type="checkbox" checked> <%= t("jobs.editor.verify_export") %></label>
       <p id="export-status" class="hint" role="status" hidden></p>
+      <p id="export-hint" class="hint" role="status" hidden></p>
       <div class="dialog-actions">
         <button type="button" id="export-close" autofocus>Cancelar</button>
-        <button type="submit" id="export-run" class="primary">Crear .md</button>
+        <button type="submit" id="export-run" class="primary" aria-describedby="export-hint">Crear .md</button>
       </div>
     </form>
-    <section id="export-result" hidden>
-      <h3>Markdown guardado</h3>
+  </dialog>
+
+  <dialog id="export-jobs-dialog" aria-labelledby="export-jobs-title">
+    <div class="jobs-heading">
+      <h2 id="export-jobs-title">Exportaciones del proyecto</h2>
+      <button type="button" id="export-jobs-close" autofocus>Cerrar</button>
+    </div>
+    <p id="export-jobs-empty" class="hint" hidden>Todavía no se registraron exportaciones.</p>
+    <div id="export-jobs-list" class="jobs-list" aria-label="Historial de exportaciones"></div>
+    <p id="export-preview-status" class="hint" role="status" hidden></p>
+    <section id="export-result" aria-labelledby="export-preview-title" hidden>
+      <h3 id="export-preview-title">Vista previa del Markdown</h3>
       <p id="export-path" class="small muted"></p>
       <pre id="markdown-preview"></pre>
       <a id="download" class="button" download>Descargar .md</a>

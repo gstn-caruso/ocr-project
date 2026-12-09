@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-AR">
+<html lang="<%= I18n.locale %>">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -13,7 +13,7 @@
     <%= stylesheet_link_tag "application" %>
     <%= javascript_importmap_tags %>
   </head>
-  <body data-controller="editor install" data-action="beforeinstallprompt@window->install#offer appinstalled@window->install#done" data-install-worker-url-value="<%= pwa_service_worker_path %>">
+  <body <% if controller_name == "editor" %>data-controller="editor install" data-action="beforeinstallprompt@window->install#offer appinstalled@window->install#done" data-install-worker-url-value="<%= pwa_service_worker_path %>"<% end %>>
     <%= yield %>
   </body>
 </html>

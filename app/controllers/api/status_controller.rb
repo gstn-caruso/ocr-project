@@ -5,7 +5,8 @@ module Api
     end
 
     def options
-      render json: { kinds: OCR::KINDS, languages: OCR.languages, ignored: OCR::Markdown::DEFAULT_IGNORED }
+      render json: { kinds: OCR::KINDS, languages: OCR.languages, ignored: OCR::Markdown::DEFAULT_IGNORED,
+        ocr_kinds: OCR::RECOGNIZABLE_KINDS, ollama_models: OCR::Ollama.models }
     end
   end
 end

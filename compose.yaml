@@ -1,0 +1,88 @@
+x-mesa: &mesa
+  build: .
+  image: mesa-ocr:local
+  network_mode: host
+  environment: &mesa-env
+    RAILS_ENV: development
+    RAILS_LOG_TO_STDOUT: "1"
+    HOME: /tmp
+    OCR_PORT: ${OCR_PORT:-4567}
+    OCR_DATA_DIR: /data
+    OCR_REDIS_SOCKET: /queue/redis.sock
+    OCR_OLLAMA_MODEL: ${OCR_OLLAMA_MODEL:-glm-ocr:q8_0}
+  volumes:
+    - ${OCR_DATA_DIR:-./projects}:/data
+    - ./models:/app/models
+    - redis-data:/queue:ro
+
+services:
+  redis:
+    image: redis:8.2-alpine
+    network_mode: none
+    command: ["redis-server", "--port", "0", "--unixsocket", "/data/redis.sock", "--unixsocketperm", "777", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-s", "/data/redis.sock", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    restart: unless-stopped
+
+  prepare:
+    <<: *mesa
+    environment:
+      <<: *mesa-env
+      OCR_UID: ${OCR_UID:-1000}
+      OCR_GID: ${OCR_GID:-1000}
+      OCR_DUMP_SCHEMA: "0"
+      SKIP_TEST_DATABASE: "1"
+    command:
+      - sh
+      - -ec
+      - |
+        chown --from=0:0 "$$OCR_UID:$$OCR_GID" /data /app/models
+        exec setpriv --reuid="$$OCR_UID" --regid="$$OCR_GID" --clear-groups \
+          sh -ec 'bin/ocr-models && bin/rails db:prepare ocr:import_legacy'
+
+  worker:
+    <<: *mesa
+    user: ${OCR_UID:-1000}:${OCR_GID:-1000}
+    init: true
+    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    depends_on:
+      redis:
+        condition: service_healthy
+      prepare:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "ruby", "bin/ocr-worker-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 8
+      start_period: 10s
+    restart: unless-stopped
+    stop_grace_period: 40s
+
+  web:
+    <<: *mesa
+    user: ${OCR_UID:-1000}:${OCR_GID:-1000}
+    init: true
+    command: ["sh", "-ec", "exec bin/rails server -b 127.0.0.1 -p \"$$OCR_PORT\""]
+    depends_on:
+      redis:
+        condition: service_healthy
+      prepare:
+        condition: service_completed_successfully
+      worker:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:$$OCR_PORT/api/health >/dev/null"]
+      interval: 5s
+      timeout: 2s
+      start_period: 15s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  redis-data:

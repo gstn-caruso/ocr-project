@@ -1,0 +1,42 @@
+<header class="masthead">
+  <%= link_to root_path, class: "brand" do %>
+    <span class="brand-mark" aria-hidden="true"></span> Mesa OCR
+  <% end %>
+  <div class="masthead-actions">
+    <nav aria-label="<%= t("admin.language") %>">
+      <% if I18n.locale == :en %>
+        <%= link_to "Español", admin_path(@filters.to_h.merge(locale: :"es-AR", page: @page)), class: "button", lang: "es-AR" %>
+      <% else %>
+        <%= link_to "English", admin_path(@filters.to_h.merge(locale: :en, page: @page)), class: "button", lang: "en" %>
+      <% end %>
+    </nav>
+    <%= link_to t("admin.back"), root_path, class: "button" %>
+  </div>
+</header>
+
+<main class="home admin" data-controller="admin" data-admin-url-value="<%= admin_jobs_path %>"
+    data-admin-messages-value="<%= t("admin.client").to_json %>">
+  <header class="home-heading">
+    <div>
+      <h1><%= t("admin.title") %></h1>
+      <p><%= t("admin.description") %></p>
+    </div>
+    <button type="button" data-action="admin#refresh"><%= t("admin.refresh") %></button>
+  </header>
+  <%= form_with url: admin_path, method: :get, class: "admin-filters",
+      data: { admin_target: "filters", action: "submit->admin#filter change->admin#filter" } do %>
+    <%= hidden_field_tag :page, @page %>
+    <%= hidden_field_tag :locale, I18n.locale %>
+    <label><%= t("admin.type") %>
+      <%= select_tag :kind, options_for_select(@kinds.invert, @filters[:kind]), include_blank: t("admin.all") %>
+    </label>
+    <label><%= t("admin.state") %>
+      <%= select_tag :status, options_for_select(@statuses.invert, @filters[:status]), include_blank: t("admin.all") %>
+    </label>
+    <button type="submit"><%= t("admin.filter") %></button>
+  <% end %>
+  <p class="admin-message hint" data-admin-target="message" role="status" hidden></p>
+  <div data-admin-target="dashboard" data-action="submit->admin#control">
+    <%= render "jobs" %>
+  </div>
+</main>
