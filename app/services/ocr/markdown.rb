@@ -1,4 +1,5 @@
 require "tmpdir"
+require "zip"
 
 module OCR
   class Markdown
@@ -6,74 +7,64 @@ module OCR
     VISUAL = %w[figure formula].freeze
     DPI = PDF::OCR_DPI
 
-    def initialize(project, language:, ignored:, verify_ocr: false)
+    def initialize(project, language:, ignored:, engine: "ollama", model: Ollama::DEFAULT_MODEL, verify_ocr: false)
       @project = project
       @ignored = ignored | ["ignore"]
-      @recognition = Recognition.new(language: language)
+      @recognition = Recognition.new(language: language, engine: engine, model: model)
       @fallback = { "count" => 0 }
       if verify_ocr
         @report = { "checked" => 0, "differences" => 0, "unavailable" => 0, "pages_with_differences" => [], "samples" => [] }
       end
     end
 
-    def export(confirmed_unreviewed: nil, page_numbers: nil, key: nil, prepared: false, &progress)
+    def export(destination:, confirmed_unreviewed:, page_numbers:, prepared:, &progress)
       files = ProjectFiles.new(@project)
       files.with_export_lock do
-        name = filename(@project.name)
-        key ||= "#{Time.now.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
-        root = files.exports
-        destination = root.join(key, name)
-        if destination.file?
-          return export_result(key, name, destination, destination.read, page_numbers&.size || @project.total)
-        end
-
-        pages = if page_numbers || !confirmed_unreviewed.nil?
-          selection = page_numbers || (1..@project.total)
-          prepare_pages(selection, confirmed_unreviewed || 0, &progress) unless prepared
-          selection
-        else
-          @project.pages.where(approved: true).order(:number).pluck(:number)
-        end
-        raise Error, "Aprobá al menos una página antes de exportar." if pages.size.zero?
-
+        prepare_pages(page_numbers, confirmed_unreviewed, &progress) unless prepared
         progress&.call("rendering", 0)
-        FileUtils.mkdir_p(root)
-        Dir.mktmpdir(".export-", root) do |temporary|
-          staging = File.join(temporary, "output")
-          FileUtils.mkdir(staging)
-          sections = @project.with_pdf do |pdf|
-            pages.each_with_index.map do |number, index|
-              checking_page = false
-              section = render_page(number, staging, pdf) do
-                progress&.call("verifying", index) unless checking_page
-                checking_page = true
-              end
-              progress&.call("rendering", index + 1)
-              section
+        name = document_name(@project.name)
+        FileUtils.mkdir_p(destination.dirname)
+        Dir.mktmpdir(".export-", destination.dirname) do |temporary|
+          staging = Pathname.new(temporary)
+          directory = staging.join(name)
+          directory.mkdir
+          contents = render_document(page_numbers, directory, &progress)
+          directory.join("#{name}.md").write(contents)
+
+          progress&.call("packaging", page_numbers.size)
+          archive = staging.join(".archive.zip")
+          Zip::File.open(archive.to_s, create: true) do |zip|
+            directory.glob("**/*").select(&:file?).each do |file|
+              entry = Zip::Entry.new(archive.to_s, file.relative_path_from(staging).to_s)
+              entry.gp_flags |= Zip::Entry::EFS
+              zip.add(entry, file.to_s)
             end
           end
-          md = sections.reject(&:empty?).join("\n\n").rstrip + "\n"
-          File.write(File.join(staging, name), md)
-          File.write(File.join(staging, ".ocr-verification.json"), JSON.generate(@report)) if @report
-          if @fallback.fetch("count").positive?
-            File.write(File.join(staging, ".ocr-fallback.json"), JSON.generate(@fallback))
-          end
-          File.rename(staging, destination.dirname)
-          export_result(key, name, destination, md, pages.size)
+          archive.rename(destination)
         end
+        result = { "filename" => "#{name}.zip", "pages" => page_numbers.size }
+        result["fallback"] = @fallback if @fallback.fetch("count").positive?
+        result["verification"] = @report if @report
+        result
       end
     end
 
     private
 
-    def export_result(key, name, destination, markdown, page_count)
-      result = { "key" => key, "filename" => name, "path" => destination.to_s,
-        "markdown" => markdown, "pages" => page_count }
-      report_path = destination.dirname.join(".ocr-verification.json")
-      result["verification"] = JSON.parse(report_path.read) if report_path.file?
-      fallback_path = destination.dirname.join(".ocr-fallback.json")
-      result["fallback"] = JSON.parse(fallback_path.read) if fallback_path.file?
-      result
+    def render_document(pages, directory, &progress)
+      sections = @project.with_pdf do |pdf|
+        pages.each_with_index.map do |number, index|
+          checking_page = false
+          section = render_page(number, directory, pdf) do
+            progress&.call("verifying", index) unless checking_page
+            checking_page = true
+          end
+          progress&.call("rendering", index + 1)
+          section
+        end
+      end
+
+      sections.reject(&:empty?).join("\n\n").rstrip + "\n"
     end
 
     def prepare_pages(page_numbers, confirmed_unreviewed, &progress)
@@ -98,12 +89,12 @@ module OCR
       end
     end
 
-    def filename(title)
-      clean = title.gsub(/[^\p{Alnum}\p{M} ._()-]/, "_").strip[0, 100]
-      "#{clean.empty? ? 'Documento' : clean}.md"
+    def document_name(title)
+      clean = title.gsub(/[^\p{Alnum}\p{M} ._()-]/, "_").strip[0, 100].byteslice(0, 200).scrub("")
+      clean.gsub(/\A[ .]+|[ .]+\z/, "").presence || "Documento"
     end
 
-    def render_page(number, staging, pdf)
+    def render_page(number, directory, pdf)
       page = @project.page_at(number)
       raise Conflict, "La página #{number} cambió. Revisala antes de exportar." unless page.approved?
 
@@ -114,7 +105,7 @@ module OCR
 
         image ||= pdf.render(number, dpi: DPI)
         crop = PDF.crop(image, zone.fetch("box"))
-        next visual(kind, number, index, crop, staging) if VISUAL.include?(kind)
+        next visual(kind, number, index, crop, directory) if VISUAL.include?(kind)
 
         result = @recognition.recognize(crop, code: kind == "code", verify: @report.present?) { yield }
         if (fallback = result["fallback"])
@@ -146,11 +137,11 @@ module OCR
       end
     end
 
-    def visual(kind, number, index, crop, staging)
-      assets = File.join(staging, "assets")
+    def visual(kind, number, index, crop, directory)
+      assets = directory.join("assets")
       FileUtils.mkdir_p(assets)
       name = format("pagina-%04d-zona-%02d.png", number, index + 1)
-      File.binwrite(File.join(assets, name), crop)
+      assets.join(name).binwrite(crop)
       "![#{KINDS.fetch(kind)} de la página #{number}](assets/#{name})"
     end
 

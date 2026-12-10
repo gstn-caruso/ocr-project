@@ -6,7 +6,7 @@ class RunOcrTaskJob < ApplicationJob
     task = OcrTask.pending.find_by(id: id)
     return unless task
 
-    if task.kind == "apply_examples"
+    if task.kind == "apply_examples" || (task.kind == "export" && task.settings.key?("key"))
       task.update!(status: "cancelled")
       return
     end
@@ -30,6 +30,7 @@ class RunOcrTaskJob < ApplicationJob
   ensure
     lock&.close
     task.source_upload.purge if task&.kind == "import" && %w[completed failed].include?(task.status)
+    ExpireExportJob.schedule(task) if task&.kind == "export" && %w[completed failed].include?(task.status)
   end
 
   private
@@ -43,28 +44,31 @@ class RunOcrTaskJob < ApplicationJob
   end
 
   def recognize(task)
-    zone = task.settings.fetch("zone")
+    settings = task.settings
     task.update!(phase: "recognizing")
-    task.project.page_at(task.page_number).recognize_text(zone, task.settings.fetch("language"),
-      verify: task.settings["verify_ocr"]) do
+    task.project.page_at(task.page_number).recognize_text(settings.fetch("zone"), settings.fetch("language"),
+      engine: settings.fetch("engine", "ollama"), model: settings.fetch("model", OCR::Ollama::DEFAULT_MODEL),
+      verify: settings["verify_ocr"]) do
       task.update!(phase: "verifying")
     end
   end
 
   def compare(task)
-    zone, language, model = task.settings.values_at("zone", "language", "model")
-    task.project.page_at(task.page_number).compare_recognition(zone, language, model: model)
+    settings = task.settings
+    zone, language, model = settings.values_at("zone", "language", "model")
+    task.project.page_at(task.page_number).compare_recognition(zone, language,
+      engine: settings.fetch("engine", "ollama"), model: model)
   end
 
   def export(task)
     settings = task.settings
     markdown = OCR::Markdown.new(task.project, language: settings.fetch("language"),
+      engine: settings.fetch("engine", "ollama"), model: settings.fetch("model", OCR::Ollama::DEFAULT_MODEL),
       ignored: settings.fetch("ignored"), verify_ocr: settings["verify_ocr"])
-    result = markdown.export(confirmed_unreviewed: settings.fetch("confirmed_unreviewed"),
-      page_numbers: settings.fetch("page_numbers"), key: settings.fetch("key"),
-      prepared: %w[rendering verifying].include?(task.phase)) do |phase, processed|
+    markdown.export(destination: task.export_file, confirmed_unreviewed: settings.fetch("confirmed_unreviewed"),
+      page_numbers: settings.fetch("page_numbers"),
+      prepared: %w[rendering verifying packaging].include?(task.phase)) do |phase, processed|
       task.update!(phase: phase, processed: processed)
     end
-    result.merge("markdown" => result.fetch("markdown").slice(0, 12000))
   end
 end

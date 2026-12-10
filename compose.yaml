@@ -10,6 +10,8 @@ x-mesa: &mesa
     OCR_DATA_DIR: /data
     OCR_REDIS_SOCKET: /queue/redis.sock
     OCR_OLLAMA_MODEL: ${OCR_OLLAMA_MODEL:-glm-ocr:q8_0}
+    OCR_OLLAMA_URL: ${OCR_OLLAMA_URL:-}
+    OCR_OLLAMA_API_KEY: ${OCR_OLLAMA_API_KEY:-}
   volumes:
     - ${OCR_DATA_DIR:-./projects}:/data
     - ./models:/app/models

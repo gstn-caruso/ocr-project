@@ -296,7 +296,7 @@ h2 { font-size: 1rem; }
 .project-detection-details[data-mode=running] { color: var(--accent-ink); }
 .project-detection-details[data-mode=paused] { color: var(--warning); }
 
-.project-card progress, #document-progress, .job-row progress {
+.project-card progress, #document-progress, .job-row progress, :where(#export-progress[value]) {
   appearance: none;
   width: 100%;
   height: 5px;
@@ -406,9 +406,9 @@ progress[value]::-moz-progress-bar { background: var(--accent); border-radius: 9
 .actions { flex-wrap: wrap; }
 .export-header { display: grid; gap: 4px; justify-items: end; min-width: 0; }
 #export-activity { max-width: 35ch; color: var(--muted); overflow-wrap: anywhere; }
-#export-activity[data-status=approved] { color: var(--success); }
+#export-activity[data-status=busy] { color: var(--accent-ink); font-weight: 600; }
 #export-activity[data-status=attention] { color: var(--warning); }
-:is(#export-activity, #export-status)[data-status=error] { color: var(--danger); }
+#export-status { color: var(--danger); }
 
 .workspace {
   --pages-width: clamp(168px, 15vw, 212px);
@@ -848,7 +848,7 @@ progress[value]::-moz-progress-bar { background: var(--accent); border-radius: 9
 .zone-details .spectrum-Textfield { --mod-textfield-width: 100%; }
 .zone-details textarea { height: auto; min-height: 64px; resize: vertical; }
 .zone-actions { display: flex; gap: 6px; }
-.zone-ocr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.zone-ocr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .zone-ocr select, .zone-ocr button { padding-inline: 7px; font-size: .85rem; }
 .ocr-comparison { display: grid; gap: 7px; min-width: 0; }
 .ocr-comparison h3 { margin: 7px 0 4px; font-size: .82rem; }
@@ -891,7 +891,7 @@ dialog {
 }
 
 dialog::backdrop { background: var(--backdrop); }
-dialog form { display: grid; gap: 12px; }
+dialog form, #export-options { display: grid; gap: 12px; }
 dialog h2 { font-size: 1.52rem; letter-spacing: -.035em; }
 dialog select { justify-self: start; min-width: min(160px, 100%); max-width: 100%; }
 dialog fieldset {
@@ -924,6 +924,16 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
 #delete-project-error, #export-range-error { color: var(--danger); }
 #export-range-fields { display: grid; gap: 4px; }
 #export-range-fields .spectrum-Textfield { --mod-textfield-width: 100%; }
+#export-progress-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--accent-line);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+#export-stage { color: var(--ink); font-weight: 650; }
+#export-progress { width: 100%; height: 10px; accent-color: var(--accent); }
 #approval-warning {
   display: grid;
   gap: 4px;
@@ -933,8 +943,7 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
   color: var(--warning);
 }
 
-#export-result { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
-.jobs-heading, .job-heading {
+.job-heading {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -942,7 +951,6 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
   gap: 6px 12px;
 }
 
-.jobs-list { display: grid; gap: 8px; margin-top: 12px; }
 .job-row {
   display: grid;
   gap: 5px;
@@ -952,19 +960,19 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
   overflow-wrap: anywhere;
 }
 
-.job-heading .state-label, .admin-queue .state-label {
+.job-heading .state-label {
   padding: 4px 8px;
   border-radius: 999px;
   background: var(--surface-inset);
   font-size: .8rem;
   font-weight: 600;
 }
-.job-heading .state-label[data-status=approved], .admin-queue .state-label[data-status=approved] { background: var(--success-soft); }
-.job-heading .state-label:is([data-status=attention], [data-status=paused]), .admin-queue .state-label[data-status=attention] { background: var(--warning-soft); }
-.job-heading .state-label[data-status=error], .admin-queue .state-label[data-status=error] { background: var(--danger-soft); }
+.job-heading .state-label[data-status=approved] { background: var(--success-soft); }
+.job-heading .state-label:is([data-status=attention], [data-status=paused]) { background: var(--warning-soft); }
+.job-heading .state-label[data-status=error] { background: var(--danger-soft); }
 .job-heading .state-label:is([data-status=queued], [data-status=busy]) { background: var(--accent-soft); }
 
-.admin-filters, .admin-queue, .admin-queue dl {
+.admin-filters {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -974,17 +982,12 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
 .admin-version { display: block; margin-top: 7px; font-size: .84rem; font-variant-numeric: tabular-nums; }
 .admin-filters { align-items: end; margin-block: 22px; }
 .admin-filters label { display: grid; gap: 5px; min-width: min(170px, 100%); font-size: .86rem; font-weight: 650; }
-.admin-queue, .admin-counts > div, .admin-job {
+.admin-counts > div, .admin-job {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
 }
-.admin-queue { justify-content: space-between; padding: 16px 18px; }
-.admin-queue h2 { margin-bottom: 6px; font-size: 1.14rem; }
-.admin-queue dl { gap: 12px 24px; margin: 0; }
-.admin-queue dl > div { padding-inline-start: 12px; border-inline-start: 1px solid var(--line); }
-.admin-queue dt { color: var(--muted); font-size: .84rem; }
-.admin-queue dd, .admin-counts dd {
+.admin-counts dd {
   margin: 0;
   color: var(--ink);
   font-size: 1.55rem;
@@ -1030,18 +1033,6 @@ dialog legend { padding-inline: 4px; font-weight: 650; }
   .admin-job { grid-template-columns: minmax(0, 1fr); }
 }
 .job-row .actions { margin-top: 3px; }
-#export-jobs-empty, #export-preview-status { margin-top: 10px; }
-#export-path { overflow-wrap: anywhere; }
-#markdown-preview {
-  max-height: 190px;
-  overflow: auto;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--surface-inset);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 10px;
-}
 
 @media (761px <= width <= 850px) {
   .workspace {

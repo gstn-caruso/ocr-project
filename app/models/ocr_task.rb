@@ -18,17 +18,19 @@ class OcrTask < ApplicationRecord
     reload
   end
 
-  def summary(include_result: false)
-    visible_result = if kind == "export" && !include_result
-      result&.slice("key", "filename", "pages", "fallback")&.tap do |export|
-        export["verification"] = result["verification"].except("samples") if result["verification"]
-      end
-    else
-      result
-    end
+  def export_file
+    OCR::ProjectFiles.new(project).path.join(".exports", id.to_s, "export.zip")
+  end
+
+  def discard_export!
+    FileUtils.rm_rf(export_file.dirname)
+    destroy!
+  end
+
+  def summary
     {
       id: id, kind: kind, status: status, phase: phase, zone_id: zone_id,
-      processed: processed, total: total, result: visible_result, error: error,
+      processed: processed, total: total, result: result, error: error,
       created_at: created_at.iso8601
     }
   end

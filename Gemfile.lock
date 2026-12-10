@@ -237,6 +237,7 @@ GEM
       connection_pool
     reline (0.7.0)
       io-console (~> 0.5)
+    rubyzip (3.7.1)
     securerandom (0.4.1)
     sidekiq (8.1.8)
       connection_pool (>= 3.0.0)
@@ -291,6 +292,7 @@ DEPENDENCIES
   propshaft
   puma (~> 7.2)
   rails (~> 8.1.4, >= 8.1.4.1)
+  rubyzip (~> 3.7)
   sidekiq (~> 8.1)
   sqlite3 (>= 2.1)
   stimulus-rails
@@ -388,6 +390,7 @@ CHECKSUMS
   rdoc (8.1.0) sha256=befc37880a5cfd36dcb176c748b5fd5ee39dd3536a75e81824e4972ce230f60a
   redis-client (0.31.0) sha256=6820cb2a21e6795a823141f50fd25e655de2b8dc8ff833b43509a27b0263fd75
   reline (0.7.0) sha256=5b012d8e55dbf9d450f12bde2cf7d15ff546ae80b3f8f3b30e570d431815583d
+  rubyzip (3.7.1) sha256=483aa0f698822a290c0edf2aee6f41bc80870878cb5cd74af03b48d006c85e9e
   securerandom (0.4.1) sha256=cc5193d414a4341b6e225f0cb4446aceca8e50d5e1888743fac16987638ea0b1
   sidekiq (8.1.8) sha256=27cde03db00d3b683b75225733a37f9b6537ef8067e7b377e216e553d21f9104
   sqlite3 (2.10.2) sha256=f1ea68cd3287f8a49f39a088ac9e4bd0ef4e7f394c3d4a60dd4c7e44b0566964

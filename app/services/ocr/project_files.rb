@@ -56,10 +56,6 @@ module OCR
       self.class.directory.join(@project.fingerprint)
     end
 
-    def exports
-      path.join("exports")
-    end
-
     def with_export_lock
       lock = self.class.lock(@project.fingerprint)
       lock.flock(File::LOCK_EX)

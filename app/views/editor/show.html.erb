@@ -28,7 +28,7 @@
   </main>
 
   <main id="editor" class="editor"
-      data-job-messages="<%= t("jobs.editor").merge(import_error: t("jobs.errors.importing"), statuses: t("jobs.statuses")).to_json %>" hidden>
+      data-job-messages="<%= t("jobs.editor").merge(import_error: t("jobs.errors.importing")).to_json %>" hidden>
     <header class="editor-header">
       <div class="document">
         <a id="back-to-projects" href="#" class="back" aria-label="Volver a proyectos"><span aria-hidden="true">←</span> Proyectos</a>
@@ -41,11 +41,7 @@
         </div>
       </div>
       <div class="export-header">
-        <div class="actions">
-          <a id="latest-download" class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" download hidden>Descargar .md</a>
-          <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" id="export-jobs-open" type="button" aria-describedby="export-activity">Exportaciones</button>
-          <button id="export-open" type="button" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="export-activity">Exportar .md</button>
-        </div>
+        <button id="export-open" type="button" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-haspopup="dialog" aria-describedby="export-activity">Exportar Markdown</button>
         <p id="export-activity" class="small" role="status" hidden></p>
       </div>
     </header>
@@ -169,12 +165,15 @@
             <textarea id="zone-text" class="spectrum-Textfield-input" rows="4" aria-describedby="transcription-status" placeholder="El texto se reconocerá al exportar."></textarea>
           </div>
           <div id="zone-ocr" class="zone-ocr" hidden>
-            <label for="zone-ocr-language" class="visually-hidden"><%= t("jobs.editor.tesseract_language") %></label>
-            <select id="zone-ocr-language"></select>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-run"><%= t("jobs.editor.recognize") %></button>
-            <label for="zone-ocr-model" class="visually-hidden">Modelo de Ollama</label>
+            <label for="zone-ocr-model"><%= t("jobs.editor.ocr_engine") %></label>
             <select id="zone-ocr-model"></select>
-            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-compare"><%= t("jobs.editor.compare") %></button>
+            <p id="zone-ocr-remote" class="hint" hidden><%= t("jobs.editor.ocr_remote_hint") %></p>
+            <label for="zone-ocr-language"><%= t("jobs.editor.tesseract_language") %></label>
+            <select id="zone-ocr-language"></select>
+            <div class="actions">
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-run"><%= t("jobs.editor.recognize") %></button>
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-compare"><%= t("jobs.editor.compare") %></button>
+            </div>
           </div>
           <p id="transcription-status" class="hint" role="status"></p>
           <section id="ocr-comparison" class="ocr-comparison" aria-label="Comparación de OCR" hidden>
@@ -203,7 +202,7 @@
     <form id="delete-project-form">
       <h2 id="delete-project-title"></h2>
       <p id="delete-project-selection"></p>
-      <p class="muted">Se borrarán las copias de los PDF, las marcas, las transcripciones y las exportaciones guardadas en Mesa OCR. Esta acción es permanente.</p>
+      <p class="muted">Se borrarán las copias de los PDF, las marcas y las transcripciones guardadas en Mesa OCR. Esta acción es permanente.</p>
       <p id="delete-project-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="delete-project-cancel" autofocus>Cancelar</button>
@@ -215,62 +214,55 @@
   <dialog id="export-dialog" aria-labelledby="export-title">
     <form id="export-form">
       <h2 id="export-title">Exportar Markdown</h2>
-      <fieldset id="export-scope">
-        <legend>Páginas</legend>
-        <label class="spectrum-Radio spectrum-Radio--emphasized">
-          <input id="export-all" class="spectrum-Radio-input" type="radio" name="export-scope" checked>
-          <span class="spectrum-Radio-button" aria-hidden="true"></span>
-          <span class="spectrum-Radio-label">Todo el PDF</span>
-        </label>
-        <label class="spectrum-Radio spectrum-Radio--emphasized">
-          <input id="export-selected" class="spectrum-Radio-input" type="radio" name="export-scope">
-          <span class="spectrum-Radio-button" aria-hidden="true"></span>
-          <span class="spectrum-Radio-label">Elegir páginas</span>
-        </label>
-      </fieldset>
-      <div id="export-range-fields" hidden>
-        <label for="export-range">Números de página</label>
-        <div class="spectrum-Textfield">
-          <input id="export-range" class="spectrum-Textfield-input" type="text" autocomplete="off" aria-describedby="export-range-hint export-range-error" disabled>
+      <div id="export-options">
+        <fieldset id="export-scope">
+          <legend>Páginas</legend>
+          <label class="spectrum-Radio spectrum-Radio--emphasized">
+            <input id="export-all" class="spectrum-Radio-input" type="radio" name="export-scope" checked>
+            <span class="spectrum-Radio-button" aria-hidden="true"></span>
+            <span class="spectrum-Radio-label">Todo el PDF</span>
+          </label>
+          <label class="spectrum-Radio spectrum-Radio--emphasized">
+            <input id="export-selected" class="spectrum-Radio-input" type="radio" name="export-scope">
+            <span class="spectrum-Radio-button" aria-hidden="true"></span>
+            <span class="spectrum-Radio-label">Elegir páginas</span>
+          </label>
+        </fieldset>
+        <div id="export-range-fields" hidden>
+          <label for="export-range">Números de página</label>
+          <div class="spectrum-Textfield">
+            <input id="export-range" class="spectrum-Textfield-input" type="text" autocomplete="off" aria-describedby="export-range-hint export-range-error" disabled>
+          </div>
+          <p id="export-range-hint" class="hint">Ingresá páginas y rangos separados por comas, por ejemplo, 2, 5-8, 12.</p>
+          <p id="export-range-error" class="hint" role="status" hidden></p>
         </div>
-        <p id="export-range-hint" class="hint">Ingresá páginas y rangos separados por comas, por ejemplo, 2, 5-8, 12.</p>
-        <p id="export-range-error" class="hint" role="status" hidden></p>
+        <p id="export-count" class="muted" aria-live="polite"></p>
+        <div id="approval-warning" hidden>
+          <p id="unreviewed-count"></p>
+          <p id="export-preparation" class="muted"></p>
+        </div>
+        <fieldset id="export-categories"><legend>Categorías para incluir</legend></fieldset>
+        <label for="export-ocr-model"><%= t("jobs.editor.ocr_engine") %></label>
+        <select id="export-ocr-model" required></select>
+        <p id="export-ocr-remote" class="hint" hidden><%= t("jobs.editor.ocr_remote_hint") %></p>
+        <label for="ocr-language"><%= t("jobs.editor.tesseract_language") %></label>
+        <select id="ocr-language" required></select>
+        <label id="export-ocr-verify" class="spectrum-Checkbox spectrum-Checkbox--emphasized">
+          <input id="verify-ocr" class="spectrum-Checkbox-input" type="checkbox">
+          <span class="spectrum-Checkbox-box" aria-hidden="true"><span class="spectrum-Checkbox-checkmark"></span></span>
+          <span class="spectrum-Checkbox-label"><%= t("jobs.editor.verify_export") %></span>
+        </label>
+        <p id="export-hint" class="hint" role="status" hidden></p>
       </div>
-      <p id="export-count" class="muted" aria-live="polite"></p>
-      <div id="approval-warning" hidden>
-        <p id="unreviewed-count"></p>
-        <p id="export-preparation" class="muted"></p>
+      <div id="export-progress-panel" hidden>
+        <p id="export-stage" role="status"></p>
+        <progress id="export-progress" aria-label="Progreso de la exportación"></progress>
+        <p id="export-progress-hint" class="hint">La descarga empieza automáticamente cuando el ZIP esté listo.</p>
       </div>
-      <label for="ocr-language"><%= t("jobs.editor.tesseract_language") %></label>
-      <select id="ocr-language" required></select>
-      <fieldset id="export-categories"><legend>Categorías para incluir</legend></fieldset>
-      <p class="hint"><%= t("jobs.editor.export_engine") %></p>
-      <label class="spectrum-Checkbox spectrum-Checkbox--emphasized">
-        <input id="verify-ocr" class="spectrum-Checkbox-input" type="checkbox">
-        <span class="spectrum-Checkbox-box" aria-hidden="true"><span class="spectrum-Checkbox-checkmark"></span></span>
-        <span class="spectrum-Checkbox-label"><%= t("jobs.editor.verify_export") %></span>
-      </label>
       <p id="export-status" class="hint" role="status" hidden></p>
-      <p id="export-hint" class="hint" role="status" hidden></p>
       <div class="dialog-actions">
         <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="export-close" autofocus>Cancelar</button>
-        <button type="submit" id="export-run" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="export-hint">Crear .md</button>
+        <button type="submit" id="export-run" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="export-hint">Descargar ZIP</button>
       </div>
     </form>
-  </dialog>
-
-  <dialog id="export-jobs-dialog" aria-labelledby="export-jobs-title">
-    <div class="jobs-heading">
-      <h2 id="export-jobs-title">Exportaciones del proyecto</h2>
-      <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="export-jobs-close" autofocus>Cerrar</button>
-    </div>
-    <p id="export-jobs-empty" class="hint" hidden>Todavía no se registraron exportaciones.</p>
-    <div id="export-jobs-list" class="jobs-list" aria-label="Historial de exportaciones"></div>
-    <p id="export-preview-status" class="hint" role="status" hidden></p>
-    <section id="export-result" aria-labelledby="export-preview-title" hidden>
-      <h3 id="export-preview-title">Vista previa del Markdown</h3>
-      <p id="export-path" class="small muted"></p>
-      <pre id="markdown-preview"></pre>
-      <a id="download" class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" download>Descargar .md</a>
-    </section>
   </dialog>

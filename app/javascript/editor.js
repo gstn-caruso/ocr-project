@@ -28,10 +28,9 @@ export function startEditor(root) {
   });
   const zoom = previewZoom(ui, preview, signal);
   const exportDialog = ui["export-dialog"];
-  const jobsDialog = ui["export-jobs-dialog"];
   const schedulingOcr = new Map();
   const autoApplyOcr = new Set();
-  const schedulingExports = new Set();
+  const exportRequests = new Map();
   let exportScopeProject = null;
 
   function element(tag, className, text) {
@@ -107,7 +106,6 @@ export function startEditor(root) {
     }
     const navigation = ++state.navigation;
     if (exportDialog.open) exportDialog.close();
-    if (jobsDialog.open) jobsDialog.close();
     state.project = null;
     state.page = null;
     autoApplyOcr.clear();
@@ -383,7 +381,7 @@ export function startEditor(root) {
       } else if (page) state.page.ocr_tasks = page.ocr_tasks;
       applyOcrWhenReady();
       updateControls();
-      if (changedIndex && exportDialog.open) updateExportDialog();
+      if (changedIndex && exportDialog.open && !exportIsActive(project)) updateExportDialog();
     } finally {
       if (state.polling === request) state.polling = false;
     }
@@ -600,8 +598,10 @@ export function startEditor(root) {
     ui["zone-text"].disabled = Boolean(waitingForOcr);
     ui["zone-ocr-language"].disabled = layoutLocked || zoneBusy;
     ui["zone-ocr-model"].disabled = layoutLocked || zoneBusy;
+    const zoneEngine = ocrSettings(ui["zone-ocr-model"]).engine;
+    ui["zone-ocr-remote"].hidden = zoneEngine !== "ollama_remote";
     ui["zone-ocr-run"].disabled = layoutLocked || zoneBusy || !ui["zone-ocr-language"].value;
-    ui["zone-ocr-compare"].disabled = ui["zone-ocr-run"].disabled || !ui["zone-ocr-model"].value;
+    ui["zone-ocr-compare"].disabled = ui["zone-ocr-run"].disabled || zoneEngine === "tesseract";
     const recognitionLabel = ocr?.phase === "verifying" ? "verifying" : ocr?.status === "running" ? "recognizing" : "recognition_queued";
     setText(ui["zone-ocr-run"], jobText(waitingForOcr ? recognitionLabel : "recognize"));
     updateOcrComparison(comparison, zone, waitingForComparison, editLocked || zoneBusy || dirty);
@@ -624,8 +624,8 @@ export function startEditor(root) {
     setText(ui["transcription-status"], fallback && !waitingForOcr
       ? `${transcriptionStatus} · ${jobText("recognition_fallback", fallback)}` : transcriptionStatus);
 
-    ui["export-open"].disabled = projectLocked || projectExporting;
-    setText(ui["export-open"], projectExporting ? "Exportación en curso" : "Exportar .md");
+    ui["export-open"].disabled = projectLocked && !projectExporting;
+    setText(ui["export-open"], projectExporting ? "Ver progreso del ZIP" : "Exportar Markdown");
     updateExportActivity();
   }
 
@@ -858,7 +858,8 @@ export function startEditor(root) {
 
     const result = task.result;
     setText(ui["ocr-comparison-tesseract"], result.tesseract || jobText("empty_reading"));
-    setText(ui["ocr-comparison-model"], `Ollama · ${result.model}`);
+    const engineLabel = jobText(result.engine === "ollama_remote" ? "ollama_remote" : "ollama_local");
+    setText(ui["ocr-comparison-model"], `${engineLabel} · ${result.model}`);
     setText(ui["ocr-comparison-ollama"], result.ollama || jobText("empty_reading"));
     ui["use-ollama-result"].hidden = !result.ollama || result.ollama === (zone.text ?? "");
     ui["use-ollama-result"].disabled = locked;
@@ -897,8 +898,9 @@ export function startEditor(root) {
     state.polling = false;
     updateControls();
     try {
-      const settings = { revision, id: zoneId, language: ui["zone-ocr-language"].value };
-      if (kind === "compare") Object.assign(settings, { compare: true, model: ui["zone-ocr-model"].value });
+      const settings = { revision, id: zoneId, language: ui["zone-ocr-language"].value,
+        ...ocrSettings(ui["zone-ocr-model"]) };
+      if (kind === "compare") settings.compare = true;
       const task = await send(`${pageUrl(number, projectId)}/recognize`, "POST", settings);
       if (isCurrentPage()) {
         if (task.kind === "recognize" && state.selected === zoneId) autoApplyOcr.add(task.id);
@@ -1064,8 +1066,16 @@ export function startEditor(root) {
       select.replaceChildren(...options.languages.map((language) => createOption(language, languageNames[language] || language)));
       if (preferred) select.value = preferred;
     }
-    const models = { "qwen3.5:4b": "Qwen 3.5 (4B)", "glm-ocr:q8_0": "GLM-OCR (Q8)" };
-    ui["zone-ocr-model"].replaceChildren(...options.ollama_models.map((model) => createOption(model, models[model] || model)));
+    for (const select of [ui["export-ocr-model"], ui["zone-ocr-model"]]) {
+      select.replaceChildren(createOption("tesseract", "Tesseract"));
+      for (const [engine, models, label] of [
+        ["ollama", options.ollama_models, jobText("ollama_local")],
+        ["ollama_remote", options.ollama_remote_models, jobText("ollama_remote")],
+      ]) {
+        for (const model of models) select.append(createOption(`${engine}:${model}`, `${label} · ${model}`));
+      }
+      if (options.ollama_models.length) select.value = `ollama:${options.ollama_models[0]}`;
+    }
     for (const [id, name] of Object.entries(options.kinds)) {
       if (id === "ignore") continue;
       const label = element("label", "spectrum-Checkbox spectrum-Checkbox--emphasized");
@@ -1079,6 +1089,13 @@ export function startEditor(root) {
       label.append(checkbox, box, element("span", "spectrum-Checkbox-label", name));
       ui["export-categories"].append(label);
     }
+  }
+
+  function ocrSettings(select) {
+    if (!select.value || select.value === "tesseract") return { engine: "tesseract" };
+
+    const separator = select.value.indexOf(":");
+    return { engine: select.value.slice(0, separator), model: select.value.slice(separator + 1) };
   }
 
   function exportPageNumbers(total) {
@@ -1111,134 +1128,87 @@ export function startEditor(root) {
 
   function updateExportActivity() {
     const project = state.project;
-    const latest = project.exports[0];
-    const completed = project.exports.find((task) => task.status === "completed");
-    const blocked = state.dirty ? "Guardá o descartá el borrador para exportar."
-      : schedulingExports.has(project.id) ? "Agregando exportación a la cola…" : "";
-    const message = blocked || (latest ? exportTaskMessage(latest) : "");
-    setText(ui["export-activity"], message);
-    ui["export-activity"].dataset.status = blocked ? "attention" : jobColors[latest?.status] || "";
-    ui["export-activity"].hidden = !message;
-    ui["latest-download"].hidden = !completed;
-    if (completed) {
-      ui["latest-download"].href = exportDownloadUrl(completed.result);
-      ui["latest-download"].download = completed.result.filename;
+    const active = exportIsActive(project);
+    const task = exportRequests.get(project.id) ?? project.export_task;
+    const message = active ? exportTaskMessage(task)
+      : state.dirty ? "Guardá o descartá el borrador para descargar." : "";
+    const activity = ui["export-activity"];
+    setText(activity, message);
+    activity.dataset.status = active ? "busy" : state.dirty ? "attention" : "";
+    activity.hidden = !message;
+
+    const panel = ui["export-progress-panel"];
+    const wasActive = !panel.hidden;
+    ui["export-options"].hidden = active;
+    panel.hidden = !active;
+    ui["export-run"].hidden = active;
+    setText(ui["export-title"], active ? "Exportando Markdown" : "Exportar Markdown");
+    setText(ui["export-close"], active ? "Cerrar" : "Cancelar");
+    if (active) {
+      exportDialog.setAttribute("aria-describedby", "export-progress-hint");
+      setText(ui["export-stage"], message);
+      const progress = ui["export-progress"];
+      if (task?.status === "running" && ["preparing", "rendering", "verifying"].includes(task.phase)) {
+        progress.max = task.total;
+        progress.value = task.processed;
+      } else {
+        progress.removeAttribute("value");
+      }
     }
-    if (jobsDialog.open) renderExportJobs();
+    if (exportDialog.open && wasActive !== active) {
+      if (!active) updateExportDialog();
+      ui["export-close"].focus();
+    }
   }
 
-  const jobColors = { queued: "queued", running: "busy", completed: "approved", failed: "error" };
-  const jobLabels = jobMessages.statuses;
-  const jobDate = new Intl.DateTimeFormat(document.documentElement.lang, { dateStyle: "medium", timeStyle: "short" });
-  let renderedJobs = "";
-  let previewRequest = 0;
-
   function exportIsActive(project) {
-    return schedulingExports.has(project.id) || project.exports.some(isPendingTask);
+    return exportRequests.has(project.id) || isPendingTask(project.export_task);
   }
 
   function exportTaskMessage(task) {
-    if (task.status === "failed") return task.error;
-    if (task.status === "completed") {
-      const fallback = task.result?.fallback;
-      return fallback ? `${jobText("export_completed")} · ${jobText("export_fallback", fallback)}` : jobText("export_completed");
-    }
+    if (!task) return jobText("export_submitting");
     if (task.status === "queued") return jobText("export_queued");
     if (task.phase === "preparing") return jobText("export_prepared", task);
     if (task.phase === "verifying") return jobText("export_checking", task);
+    if (task.phase === "packaging") return jobText("export_packaging");
     if (task.phase !== "rendering") return jobText("export_preparing");
     return jobText("export_processed", task);
   }
 
-  function exportDownloadUrl(result) {
-    return `${projectUrl()}/exports/${result.key}/download`;
-  }
-
-  function renderExportJobs() {
-    const { exports: jobs, id } = state.project;
-    const renderKey = JSON.stringify([id, jobs]);
-    if (renderKey === renderedJobs) return;
-    renderedJobs = renderKey;
-    const list = ui["export-jobs-list"];
-    const focus = list.contains(document.activeElement) ? document.activeElement.dataset.job : null;
-    const rows = jobs.map((task) => {
-      const row = element("article", "job-row");
-      const heading = element("div", "job-heading");
-      const label = element("span", "state-label", jobLabels[task.status]);
-      label.dataset.status = jobColors[task.status];
-      heading.append(element("strong", "", task.result?.filename || `${task.total} ${task.total === 1 ? "página" : "páginas"} · Markdown`), label);
-      const date = element("time", "small muted", jobDate.format(new Date(task.created_at)));
-      date.dateTime = task.created_at;
-      row.append(heading, date);
-      if (task.status !== "completed") row.append(element("p", "hint", exportTaskMessage(task)));
-      const verification = task.result?.verification;
-      if (verification) row.append(element("p", "hint", jobText("export_report", verification)));
-      const fallback = task.result?.fallback;
-      if (fallback) row.append(element("p", "hint", `${jobText("export_fallback", fallback)}. ${fallback.reason}`));
-      if (task.status === "running" && task.phase) {
-        const progress = element("progress");
-        progress.value = task.processed;
-        progress.max = task.total;
-        progress.setAttribute("aria-label", task.phase === "preparing" ? "Páginas preparadas" : "Páginas procesadas");
-        row.append(progress);
-      }
-      if (task.result) {
-        const actions = element("div", "actions");
-        const preview = element("button", "spectrum-ActionButton spectrum-ActionButton--sizeM", "Vista previa");
-        preview.dataset.job = task.id;
-        const download = element("a", "spectrum-Button spectrum-Button--outline spectrum-Button--secondary", "Descargar .md");
-        download.href = exportDownloadUrl(task.result);
-        download.download = task.result.filename;
-        download.dataset.job = `download-${task.id}`;
-        actions.append(preview, download);
-        row.append(actions);
-      }
-      return row;
-    });
-    list.replaceChildren(...rows);
-    if (focus) list.querySelector(`[data-job="${focus}"]`)?.focus({ preventScroll: true });
-    ui["export-jobs-empty"].hidden = jobs.length > 0;
-  }
-
-  function openExportJobs() {
-    ui["export-result"].hidden = true;
-    ui["export-preview-status"].hidden = true;
-    renderExportJobs();
-    jobsDialog.showModal();
-  }
-
-  function showExportResult(result) {
-    ui["export-path"].textContent = result.path;
-    ui["markdown-preview"].textContent = result.markdown;
-    ui.download.href = exportDownloadUrl(result);
-    ui.download.download = result.filename;
-    ui["export-result"].hidden = false;
-    ui["export-result"].scrollIntoView({ block: "nearest" });
-  }
-
-  listen(ui["export-jobs-open"], "click", openExportJobs);
-  listen(ui["export-jobs-close"], "click", () => jobsDialog.close());
-  listen(jobsDialog, "close", () => { previewRequest++; });
-  listen(ui["export-jobs-list"], "click", async (event) => {
-    const button = event.target.closest("button[data-job]");
-    if (!button) return;
-    const request = ++previewRequest;
-    const status = ui["export-preview-status"];
-    status.hidden = false;
-    setText(status, "Cargando vista previa…");
-    ui["export-result"].hidden = true;
-    try {
-      const task = await api(`${projectUrl()}/jobs/${button.dataset.job}`);
-      if (request !== previewRequest) return;
-      if (task.result) showExportResult(task.result);
-      status.hidden = true;
-    } catch (error) {
-      if (request === previewRequest) setText(status, error.message);
+  async function downloadExport(projectId, task) {
+    const url = projectUrl(projectId);
+    while (isPendingTask(task)) {
+      exportRequests.set(projectId, task);
+      if (state.project?.id === projectId) updateExportActivity();
+      await new Promise((resolve) => setTimeout(resolve, 1400));
+      if (signal.aborted) return;
+      task = await api(`${url}/jobs/${task.id}`);
     }
-  });
+    if (state.project?.id === projectId && state.project.export_task?.id === task.id) {
+      state.project.export_task = null;
+    }
+    if (task.status !== "completed") throw new Error(task.error || "No se pudo preparar la descarga.");
+
+    const download = element("a");
+    download.href = `${url}/exports/${task.id}/download`;
+    download.download = task.result.filename;
+    document.body.append(download);
+    download.click();
+    download.remove();
+
+    if (state.project?.id === projectId && exportDialog.open) exportDialog.close();
+    const { verification, fallback } = task.result;
+    const message = [jobText("export_completed")];
+    if (verification) message.push(jobText("export_report", verification));
+    if (fallback) message.push(jobText("export_fallback", fallback));
+    notice(message.join(" · "));
+  }
 
   function updateExportDialog() {
     const project = state.project;
+    const engine = ocrSettings(ui["export-ocr-model"]).engine;
+    ui["export-ocr-remote"].hidden = engine !== "ollama_remote";
+    ui["export-ocr-verify"].hidden = ui["verify-ocr"].disabled = engine === "tesseract";
     const all = ui["export-all"].checked;
     const range = ui["export-range"];
     const pages = exportPageNumbers(project.total);
@@ -1251,11 +1221,11 @@ export function startEditor(root) {
 
     const count = pages?.length || 0;
     const { unreviewed, missingLayout } = pendingExportPages(project, pages || []);
-    ui["export-count"].textContent = count ? `${count} ${count === 1 ? "página" : "páginas"} en un archivo .md` : "";
+    ui["export-count"].textContent = count ? `${count} ${count === 1 ? "página" : "páginas"} en un Markdown con sus imágenes` : "";
     ui["approval-warning"].hidden = unreviewed === 0;
     exportDialog.setAttribute("aria-describedby", unreviewed > 0
       ? "unreviewed-count export-preparation export-count" : "export-count");
-    ui["export-run"].textContent = unreviewed > 0 ? "Aprobar y exportar .md" : "Exportar .md";
+    ui["export-run"].textContent = unreviewed > 0 ? "Aprobar y descargar ZIP" : "Descargar ZIP";
     const hint = !pages ? "Elegí al menos una página válida para exportar."
       : !ui["ocr-language"].value ? "No hay un idioma de OCR disponible." : "";
     setText(ui["export-hint"], hint);
@@ -1284,6 +1254,7 @@ export function startEditor(root) {
     ui["export-status"].hidden = true;
     updateExportDialog();
     exportDialog.showModal();
+    updateExportActivity();
   }
 
   listen(ui["export-open"], "click", openExport);
@@ -1291,6 +1262,7 @@ export function startEditor(root) {
   listen(ui["export-scope"], "change", updateExportDialog);
   listen(ui["export-range"], "input", updateExportDialog);
   listen(ui["ocr-language"], "change", updateExportDialog);
+  listen(ui["export-ocr-model"], "change", updateExportDialog);
   listen(ui["export-form"], "submit", async (event) => {
     event.preventDefault();
     if (ui["export-run"].disabled) return;
@@ -1302,35 +1274,31 @@ export function startEditor(root) {
     const { unreviewed } = pendingExportPages(state.project, pages);
     const settings = {
       language: ui["ocr-language"].value,
+      ...ocrSettings(ui["export-ocr-model"]),
       ignored,
-      verify_ocr: ui["verify-ocr"].checked,
+      verify_ocr: !ui["verify-ocr"].disabled && ui["verify-ocr"].checked,
       confirmed_unreviewed: unreviewed,
     };
     if (ui["export-selected"].checked) settings.page_numbers = pages;
-    schedulingExports.add(id);
+    exportRequests.set(id, null);
     status.hidden = true;
     ui["export-run"].disabled = true;
     updateControls();
     try {
       const task = await send(`${projectUrl(id)}/export`, "POST", settings);
-      if (state.project?.id !== id) return;
-      state.project.exports = [task, ...state.project.exports.filter((job) => job.id !== task.id)];
-      if (exportDialog.open) {
-        exportDialog.close();
-        openExportJobs();
-      }
+      await downloadExport(id, task);
     } catch (error) {
-      if (state.project?.id === id) {
-        status.dataset.status = "error";
+      if (signal.aborted) return;
+      if (state.project?.id === id && exportDialog.open) {
         setText(status, error.message);
         status.hidden = false;
-        if (!exportDialog.open) notice(error.message, true);
+      } else {
+        notice(error.message, true);
       }
     } finally {
-      schedulingExports.delete(id);
+      exportRequests.delete(id);
       updateControls();
       if (state.project?.id === id) {
-        updateExportDialog();
         refreshProject(true).catch((error) => notice(error.message, true));
       }
     }

@@ -13,6 +13,7 @@ module AdminHelper
     when "export"
       return t("jobs.phases.verifying") if task.phase == "verifying"
       return t("jobs.phases.rendering") if task.phase == "rendering"
+      return t("jobs.phases.packaging") if task.phase == "packaging"
 
       t("jobs.phases.preparing")
     when "recognize"

@@ -1,7 +1,7 @@
 en:
   admin:
     title: Administration
-    description: Queue and job progress across all projects.
+    description: Job progress across all projects.
     back: Back to editor
     refresh: Refresh
     filter: Filter
@@ -9,18 +9,10 @@ en:
     state: Status
     all: All
     language: Language
-    technology: Sidekiq
-    connected: Workers connected
-    disconnected: No workers connected
-    redis_unavailable: Redis is unavailable
-    workers: Workers
-    busy: Busy
-    in_redis: In Redis
     counts: Jobs by status
     jobs: Jobs
     empty: No jobs match these filters.
     open_project: Open project
-    download: Download .md
     pause: Pause
     resume: Resume
     cancel: Cancel
@@ -76,6 +68,7 @@ en:
       detecting: Detecting page %{page}
       verifying: Comparing with Tesseract
       rendering: Generating Markdown
+      packaging: Packaging the ZIP
       preparing: Preparing pages
       recognizing: Recognizing with GLM-OCR
       comparing: Comparing the readings
@@ -86,19 +79,26 @@ en:
       interrupted: The job was interrupted. Try again.
       unknown_kind: Unknown job type.
       empty_ocr: No text was recognized in this region.
-      glm_empty: GLM-OCR returned an empty reading.
+      ocr_model_empty: The Ollama model returned an empty reading.
+      ocr_engine: Choose a valid OCR engine.
+      ocr_model: Choose an Ollama model from the list.
       importing: The PDF could not be imported.
       ollama_incomplete: Ollama returned an incomplete transcription. Try a smaller region.
-      ollama_missing_model: Ollama needs the local model %{model}.
+      ollama_missing_model: The model %{model} is unavailable in Ollama.
       ollama_vision_model: The Ollama model %{model} must support images.
       ollama_http: Ollama rejected the request (HTTP %{code}).
+      ollama_remote_url: Configure a valid remote Ollama URL.
+      ollama_remote_offline: Could not connect to remote Ollama.
       ollama_invalid: Ollama returned an invalid response.
       ollama_timeout: Ollama took too long to respond. Try again with a smaller region.
       ollama_offline: Could not connect to local Ollama. Check that it is running on port 11434.
     editor:
-      export_engine: GLM-OCR reads the text from each region's image.
+      ocr_engine: OCR engine
+      ocr_remote_hint: The region images are sent to the remote Ollama server.
+      ollama_local: Local Ollama
+      ollama_remote: Remote Ollama
       tesseract_language: Language for Tesseract
-      verify_export: Compare the GLM-OCR reading with Tesseract
+      verify_export: Compare the Ollama reading with Tesseract
       import_running: Preparing %{file}…
       import_queued: '%{file} is queued…'
       verifying: Checking…
@@ -106,7 +106,7 @@ en:
       recognition_queued: OCR queued…
       recognize: Run OCR again
       verification_running: Comparing the text with Tesseract…
-      recognition_running: Recognizing this region with GLM-OCR…
+      recognition_running: Recognizing the text in this region…
       recognition_waiting: Waiting for OCR to start…
       recognition_fallback: Tesseract provided the fallback reading. %{reason}
       export_checking: Comparing with Tesseract · %{processed} of %{total} pages processed
@@ -120,8 +120,10 @@ en:
       comparison_mismatch: The readings differ. Compare them with the image.
       use_ollama: Use Ollama text
       empty_reading: No text recognized
-      export_completed: Markdown saved
+      export_completed: Download started
+      export_submitting: Starting the export…
       export_queued: Export queued
       export_preparing: Preparing pages for export…
-      export_prepared: '%{processed} of %{total} pages prepared'
-      export_processed: '%{processed} of %{total} pages processed'
+      export_prepared: Preparing pages · %{processed} of %{total}
+      export_processed: Generating Markdown · %{processed} of %{total} pages
+      export_packaging: Packaging the ZIP…
