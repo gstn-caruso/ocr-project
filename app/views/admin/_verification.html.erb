@@ -1,4 +1,8 @@
 <% verification = task.result.to_h["verification"] %>
+<% fallback = task.result.to_h["fallback"] %>
+<% if fallback %>
+  <p class="hint"><%= t("admin.verification.fallback", count: fallback.fetch("count")) %> <%= fallback.fetch("reason") %></p>
+<% end %>
 <% if verification %>
   <% if verification.key?("checked") %>
     <% checked = t("admin.verification.checked", count: verification.fetch("checked")) %>
@@ -9,7 +13,7 @@
     <% if verification.fetch("pages_with_differences", []).any? %>
       <p class="hint"><%= t("admin.verification.affected_pages", pages: verification.fetch("pages_with_differences").join(", ")) %></p>
     <% end %>
-    <% if verification["error"] %>
+    <% if verification["error"] && verification["error"] != fallback.to_h["reason"] %>
       <p class="hint admin-task-error"><%= verification["error"] %></p>
     <% end %>
     <% if verification.fetch("samples", []).any? %>
@@ -22,7 +26,9 @@
       </details>
     <% end %>
   <% elsif verification["error"] %>
-    <p class="hint admin-task-error"><%= t("admin.verification.error", reason: verification.fetch("error")) %></p>
+    <% unless verification["error"] == fallback.to_h["reason"] %>
+      <p class="hint admin-task-error"><%= t("admin.verification.error", reason: verification.fetch("error")) %></p>
+    <% end %>
   <% else %>
     <p class="hint"><%= t(verification["agreement"] ? "admin.verification.matches" : "admin.verification.mismatches") %></p>
     <% unless verification["agreement"] %>

@@ -6,14 +6,12 @@ module OCR
     VISUAL = %w[figure formula].freeze
     DPI = PDF::OCR_DPI
 
-    def initialize(project, language:, ignored:, force_ocr: false, verify_ocr: false)
+    def initialize(project, language:, ignored:, verify_ocr: false)
       @project = project
-      @language = language
       @ignored = ignored | ["ignore"]
-      @force_ocr = force_ocr
-      @settings = { "language" => language, "dpi" => DPI, "force_ocr" => force_ocr }
+      @recognition = Recognition.new(language: language)
+      @fallback = { "count" => 0 }
       if verify_ocr
-        @verification = Verification.new
         @report = { "checked" => 0, "differences" => 0, "unavailable" => 0, "pages_with_differences" => [], "samples" => [] }
       end
     end
@@ -46,10 +44,9 @@ module OCR
           sections = @project.with_pdf do |pdf|
             pages.each_with_index.map do |number, index|
               checking_page = false
-              section = render_page(number, staging, pdf) do |zone, image, text|
+              section = render_page(number, staging, pdf) do
                 progress&.call("verifying", index) unless checking_page
                 checking_page = true
-                verify_zone(number, zone, image, text)
               end
               progress&.call("rendering", index + 1)
               section
@@ -58,6 +55,9 @@ module OCR
           md = sections.reject(&:empty?).join("\n\n").rstrip + "\n"
           File.write(File.join(staging, name), md)
           File.write(File.join(staging, ".ocr-verification.json"), JSON.generate(@report)) if @report
+          if @fallback.fetch("count").positive?
+            File.write(File.join(staging, ".ocr-fallback.json"), JSON.generate(@fallback))
+          end
           File.rename(staging, destination.dirname)
           export_result(key, name, destination, md, pages.size)
         end
@@ -71,6 +71,8 @@ module OCR
         "markdown" => markdown, "pages" => page_count }
       report_path = destination.dirname.join(".ocr-verification.json")
       result["verification"] = JSON.parse(report_path.read) if report_path.file?
+      fallback_path = destination.dirname.join(".ocr-fallback.json")
+      result["fallback"] = JSON.parse(fallback_path.read) if fallback_path.file?
       result
     end
 
@@ -110,55 +112,46 @@ module OCR
         kind = zone.fetch("kind")
         next if @ignored.include?(kind)
 
-        if VISUAL.include?(kind)
-          image ||= pdf.render(number, dpi: DPI)
-          visual(zone, number, index, image, staging)
-        else
-          text = zone["text"]
-          source = zone["text_source"]
-          unless zone["text_source"] == "manual" || zone["text_settings"] == @settings
-            image ||= pdf.render(number, dpi: DPI)
-            text, source = pdf.text(number, zone, image, language: @language,
-              dpi: DPI, force_ocr: @force_ocr)
-            text = page.cache_text(zone, text, source, @settings)
-          end
-          if @verification && source == "ocr"
-            image ||= pdf.render(number, dpi: DPI)
-            yield zone, image, text.to_s
-          end
-          format_text(kind, text.to_s)
+        image ||= pdf.render(number, dpi: DPI)
+        crop = PDF.crop(image, zone.fetch("box"))
+        next visual(kind, number, index, crop, staging) if VISUAL.include?(kind)
+
+        result = @recognition.recognize(crop, code: kind == "code", verify: @report.present?) { yield }
+        if (fallback = result["fallback"])
+          @fallback["count"] += 1
+          @fallback["reason"] ||= fallback.fetch("reason")
         end
+        record_verification(number, result.fetch("verification")) if @report
+        text = result.fetch("text")
+        page.record_export_text(zone, text)
+        format_text(kind, text)
       end
       sections.join("\n\n")
     end
 
-    def verify_zone(number, zone, image, text)
-      crop = PDF.crop(image, zone.fetch("box"))
-      result = @verification.check(crop, text, code: zone.fetch("kind") == "code")
+    def record_verification(number, result)
       if result["error"]
         @report["unavailable"] += 1
         @report["error"] ||= result.fetch("error")
       else
         @report["checked"] += 1
-        if !result["agreement"] && (text.present? || result["ollama"].present?)
+        if !result["agreement"] && (result["tesseract"].present? || result["ollama"].present?)
           @report["differences"] += 1
           @report["pages_with_differences"] |= [number]
           if @report["samples"].length < 12
-            @report["samples"] << { "page" => number, "tesseract" => text.slice(0, 1600),
+            @report["samples"] << { "page" => number, "tesseract" => result.fetch("tesseract").slice(0, 1600),
               "ollama" => result.fetch("ollama").slice(0, 1600) }
           end
         end
       end
     end
 
-    def visual(zone, number, index, image, staging)
+    def visual(kind, number, index, crop, staging)
       assets = File.join(staging, "assets")
       FileUtils.mkdir_p(assets)
       name = format("pagina-%04d-zona-%02d.png", number, index + 1)
-      File.binwrite(File.join(assets, name), PDF.crop(image, zone.fetch("box")))
-      alt = zone["text"].to_s.strip.gsub(/[\[\]\n]/, " ")
-      alt = "#{KINDS.fetch(zone.fetch('kind'))} de la página #{number}" if alt.empty?
-      "![#{alt}](assets/#{name})"
+      File.binwrite(File.join(assets, name), crop)
+      "![#{KINDS.fetch(kind)} de la página #{number}](assets/#{name})"
     end
 
     def format_text(kind, text)

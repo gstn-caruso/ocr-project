@@ -99,59 +99,43 @@ class Page < ApplicationRecord
     check_recognition_zone!(zone)
     crop = crop_for_ocr(zone)
     code = zone.fetch("kind") == "code"
-    text = OCR::PDF.recognize_crop(crop, language: language, dpi: OCR::PDF::OCR_DPI, code: code)
-    verification = if verify
+    result = OCR::Recognition.new(language: language).recognize(crop, code: code, verify: verify) do
       yield if block_given?
-      OCR::Verification.new.check(crop, text, code: code)
     end
     reload
     check_recognition_zone!(zone)
-    if text.blank? && verification.to_h["ollama"].blank?
-      raise OCR::Error, verification.to_h["error"] || I18n.t("jobs.errors.empty_ocr")
-    end
+    raise OCR::Error, I18n.t("jobs.errors.empty_ocr") if result.fetch("text").blank?
 
-    { text: text, zone: zone, verification: verification }.compact
+    result.merge("zone" => zone)
   end
 
   def compare_recognition(zone, language, model:)
     check_recognition_zone!(zone)
     code = zone.fetch("kind") == "code"
     crop = crop_for_ocr(zone)
-    text = OCR::PDF.recognize_crop(crop, language: language, dpi: OCR::PDF::OCR_DPI, code: code)
-    result = OCR::Verification.new(model: model).compare(crop, text, code: code)
+    result = OCR::Recognition.new(language: language, model: model).compare(crop, code: code)
     reload
     check_recognition_zone!(zone)
     result.merge("zone" => zone)
   end
 
-  def cache_text(original, text, source, settings)
+  def record_export_text(original, text)
     project.with_lock do
       current = project.page_at(number)
       zone = current.zones.find { |entry| entry["id"] == original["id"] }
       unless current.approved? && zone && zone.values_at("kind", "box") == original.values_at("kind", "box")
         raise OCR::Conflict, "La página #{number} cambió durante la exportación. Volvé a revisarla y exportá de nuevo."
       end
-      return zone.fetch("text") if zone["text_source"] == "manual"
+      next if zone["text_source"] == "manual"
 
-      zone.merge!("text" => text, "text_source" => source, "text_settings" => settings, "locked" => true)
+      recognized = zone.except("text_settings").merge("text" => text, "text_source" => "ocr", "locked" => true)
+      next if zone == recognized
+
+      zone.replace(recognized)
       current.revision += 1
       current.save!
       project.touch
-      text
     end
-  end
-
-  def apply_examples(examples)
-    original = zones.map do |zone|
-      next zone unless zone["source"] == "example" && !zone["locked"]
-
-      zone.except("model_kind", "example_page").merge("kind" => zone.fetch("model_kind"), "source" => "model")
-    end
-    suggested = examples.propose(original)
-    return false if suggested == zones
-
-    update!(zones: suggested, revision: revision + 1)
-    true
   end
 
   def record_detection(proposals, failure)

@@ -16,7 +16,6 @@ Rails.application.routes.draw do
       delete :destroy_many, on: :collection, path: ""
       post :detect, on: :member, to: "detections#create"
       post :queue, on: :member, to: "detections#update"
-      post :examples, on: :member, to: "examples#create"
       post :export, on: :member, to: "exports#create"
       get "exports/:key/download", on: :member, to: "exports#show",
         as: :download_export, constraints: { key: /\d{8}-\d{6}-[a-f0-9]{6}/ }

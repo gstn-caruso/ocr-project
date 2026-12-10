@@ -7,13 +7,9 @@ El editor trabaja en la máquina local, guarda los proyectos y entrega Markdown.
 1. **Abrir PDF.** La ventana inicial ofrece **Abrir PDF** y una grilla de proyectos con portada, progreso y última página visitada. Los proyectos guardan el PDF y sus marcas, incluidas las categorías corregidas a mano.
 2. **Detectar zonas.** La detección se inicia a pedido con **Detectar página** o **Detectar todo el PDF**. La segunda opción procesa las páginas pendientes y prioriza la página visible. Se puede pausar, reanudar o cancelar la cola. Una vez procesadas todas las páginas, se puede volver a detectar el PDF completo.
 3. **Revisar el layout.** El editor superpone recuadros numerados y presenta el tipo de zona y la confianza del detector. Se pueden dibujar, mover, redimensionar, borrar, reclasificar y reordenar zonas. Los cambios manuales se guardan y tienen prioridad al repetir la detección. Las categorías dudosas y los solapamientos sirven para localizar páginas que conviene revisar.
-4. **Exportar .md.** El usuario puede pedir la exportación desde que abre el PDF. Si quedan páginas sin revisar, el editor muestra el recuento y pide confirmación antes de detectar las zonas faltantes y aprobar las páginas. El usuario elige el idioma y las categorías a omitir. El editor conserva las transcripciones guardadas, reconoce las zonas seleccionadas y descarga un único Markdown con el documento completo en orden.
+4. **Exportar .md.** El usuario puede pedir la exportación desde que abre el PDF. Puede exportar todo el documento o elegir páginas y rangos, las categorías que quiere incluir y el idioma de respaldo. Si quedan páginas seleccionadas sin revisar, el editor muestra el recuento y pide confirmación antes de detectar las zonas faltantes y aprobar esas páginas. GLM-OCR vuelve a reconocer el texto desde la imagen de cada zona y el editor descarga un único Markdown en el orden aprobado. Las transcripciones manuales quedan guardadas en el proyecto.
 
 El flujo sigue el análisis de página previo al reconocimiento que documenta ABBYY FineReader. [Guía de ABBYY FineReader](https://help.abbyy.com/en-us/finereader/16/user_guide/pageanalysis/)
-
-## Páginas de ejemplo
-
-**Guardar ejemplo** registra los tipos y las coordenadas de una página revisada. **Aplicar ejemplos** compara páginas de estructura parecida para sugerir categorías en zonas de baja confianza. Si los ejemplos discrepan o la geometría coincide poco, conserva la predicción actual. La propuesta muestra su página de referencia y queda por revisar.
 
 ## Markdown
 
@@ -23,9 +19,9 @@ El flujo sigue el análisis de página previo al reconocimiento que documenta AB
 
 ## Implementación
 
-- La aplicación local corre en Rails y se instala como PWA desde el navegador. Poppler renderiza las páginas y lee el texto digital.
+- La aplicación local corre en Rails y se instala como PWA desde el navegador. Poppler renderiza las páginas para el visor y el reconocimiento por recortes.
 - PP-DocLayoutV3 detecta los recuadros, sus tipos, su confianza y el orden propuesto. Si una página tiene contenido visible pero no devuelve zonas, el editor analiza un recorte del contenido y deja la propuesta marcada para revisión. Ruby ejecuta los pesos oficiales en CPU mediante ONNX Runtime. [Pesos ONNX oficiales](https://huggingface.co/PaddlePaddle/PP-DocLayoutV3_onnx) · [ONNX Runtime para Ruby](https://github.com/ankane/onnxruntime-ruby)
-- Tesseract reconoce contenido por recorte. Active Storage guarda el PDF y SQLite conserva la huella, el estado de cada página, las coordenadas, las correcciones y las transcripciones. Active Job procesa la cola de detección.
+- GLM-OCR reconoce contenido por recorte con Ollama local y Tesseract aporta la lectura de respaldo. Active Storage guarda el PDF y SQLite conserva la huella, el estado de cada página, las coordenadas, las correcciones y las transcripciones. Active Job procesa la cola de detección.
 - Se instala y se abre con los comandos del [README](README.md).
 
 ## Validación con el Bluebook

@@ -1,6 +1,6 @@
 # Mesa OCR
 
-Mesa OCR convierte libros, apuntes y otros documentos PDF en Markdown editable. Detecta zonas de texto, títulos, tablas y figuras, y te deja corregir qué se lee y en qué orden antes de exportar. Aprovecha el texto incorporado al PDF y usa Tesseract para reconocer el de las páginas escaneadas.
+Mesa OCR convierte libros, apuntes y otros documentos PDF en Markdown editable. Detecta zonas de texto, títulos, tablas y figuras, y te deja corregir qué se lee y en qué orden antes de exportar. GLM-OCR reconoce el texto directamente desde la imagen de cada zona.
 
 Los PDF se procesan en tu equipo. La aplicación se abre en el navegador como una PWA local y adapta los colores de la interfaz al modo claro u oscuro del sistema.
 
@@ -16,11 +16,11 @@ El panel se puede usar en español o inglés. Sus textos y los estados de los tr
 
 El editor y Sidekiq comparten `projects/`, por lo que Compose abre los proyectos de la instalación local. Podés elegir otro directorio con `OCR_DATA_DIR` o cambiar el puerto con `OCR_PORT`. Si tu usuario tiene otros identificadores, pasá `OCR_UID` y `OCR_GID` al ejecutar Compose. Usá una sola instalación por directorio de datos.
 
-La verificación utiliza el Ollama del equipo en `127.0.0.1:11434` y requiere el modelo local `glm-ocr:q8_0`.
+El reconocimiento usa el Ollama del equipo en `127.0.0.1:11434` con el modelo local `glm-ocr:q8_0`. Instalalo con `ollama pull glm-ocr:q8_0`. Si el modelo no está disponible o no logra leer una zona, se usa Tesseract como respaldo.
 
 ## Instalación local sin Docker
 
-Necesitás Git, Ruby (4.0.7 en el entorno de referencia), Bundler 4, `curl`, Poppler (`pdfinfo`, `pdftoppm` y `pdftotext`), FFmpeg y Tesseract 4 o posterior. Para la cola de Sidekiq instalá Redis 7+ o Valkey 7.2+ con sus herramientas de línea de comandos.
+Necesitás Git, Ruby (4.0.7 en el entorno de referencia), Bundler 4, `curl`, Poppler (`pdfinfo` y `pdftoppm`), FFmpeg y Tesseract 4 o posterior. Para la cola de Sidekiq instalá Redis 7+ o Valkey 7.2+ con sus herramientas de línea de comandos.
 
 ```bash
 git clone https://github.com/gstn-caruso/ocr-project.git
@@ -39,9 +39,9 @@ El lanzador inicia Sidekiq y una instancia privada de Redis o Valkey en el direc
 
 1. En **Proyectos**, elegí **Abrir PDF** o retomá un proyecto guardado. El panel de la izquierda permite seleccionar y filtrar las páginas.
 2. Usá **Detectar página** para analizar la página visible o **Detectar todo el PDF** para procesar las pendientes. La página que estás viendo tiene prioridad en la cola, que podés pausar, reanudar o cancelar.
-3. Revisá los recuadros numerados en el visor. Usá **Dibujar zona** para agregar uno y el panel **Zonas** para cambiar su categoría, moverlo en el orden de lectura o guardar una transcripción manual. **Rehacer OCR** encola el reconocimiento con Tesseract y una segunda lectura con GLM-OCR. Cuando las lecturas difieren, podés elegir cuál usar como borrador.
-4. Elegí **Marcar como revisada** para confirmar la página y pasar a la siguiente pendiente. Si otras páginas tienen una estructura similar, abrí **Ejemplos** para guardar esta y sugerir categorías.
-5. Usá **Exportar .md** para encolar un Markdown del PDF completo o de una selección de páginas. Podés combinar páginas y rangos, por ejemplo, `2, 5-8, 12`. Elegí el idioma y las categorías que quieras incluir. **Hacer OCR desde la imagen** fuerza el reconocimiento incluso si el PDF trae texto digital. En **Exportaciones** podés seguir el progreso y descargar el archivo. En **Administración** aparecen las páginas donde GLM-OCR encontró diferencias en el texto de Tesseract.
+3. Revisá los recuadros numerados en el visor. Usá **Dibujar zona** para agregar uno y el panel **Zonas** para cambiar su categoría, moverlo en el orden de lectura o guardar una transcripción manual. **Rehacer OCR** encola una lectura con GLM-OCR y carga el resultado como borrador.
+4. Elegí **Marcar como revisada** para confirmar la página y pasar a la siguiente pendiente.
+5. Usá **Exportar .md** para encolar un Markdown del PDF completo o de una selección de páginas. Podés combinar páginas y rangos, por ejemplo, `2, 5-8, 12`. Elegí las categorías que quieras incluir y el idioma para Tesseract. En **Exportaciones** podés seguir el progreso y descargar el archivo.
 
 Sobre la vista previa, girá la rueda para cambiar el zoom alrededor del cursor. Usá **Mayús + rueda** para desplazarte cuando la página está ampliada. La barra del visor también permite elegir un porcentaje o ajustar la vista a la página o al ancho.
 
@@ -53,15 +53,15 @@ En pantallas anchas, arrastrá los separadores junto a **Páginas** y **Zonas** 
 
 Cuando encuentra columnas en paralelo, Mesa OCR propone leer cada columna completa de arriba abajo antes de pasar a la siguiente, de izquierda a derecha. Los números sobre el PDF muestran el orden de lectura. Si lo ajustás en **Zonas**, tu orden tiene prioridad.
 
-Si la selección incluye páginas pendientes, la app te pide confirmar su aprobación para exportar y detecta las zonas que falten. El Markdown respeta el orden aprobado y usa las transcripciones que guardaste. Si incluye figuras o fórmulas, mové la carpeta `assets/` junto con el archivo `.md` para conservar las imágenes.
+Si la selección incluye páginas pendientes, la app te pide confirmar su aprobación para exportar y detecta las zonas que falten. Cada exportación respeta el orden de lectura aprobado y vuelve a reconocer el texto de los recortes con GLM-OCR, incluso si hay texto incorporado al PDF o transcripciones guardadas. Si incluye figuras o fórmulas, mové la carpeta `assets/` junto con el archivo `.md` para conservar las imágenes.
 
 ### Comparar con Ollama
 
-La verificación informa las discrepancias y conserva el texto original de Tesseract en el Markdown. Si Ollama no está disponible, el trabajo indica qué zonas quedaron sin verificar.
+Al exportar podés activar **Comparar la lectura de GLM-OCR con Tesseract**. El Markdown conserva la lectura de GLM-OCR cuando está disponible. **Administración** muestra las páginas con discrepancias. **Exportaciones** informa si se usó Tesseract como respaldo.
 
 Con Ollama ejecutándose en `127.0.0.1:11434`, instalá Qwen con `ollama pull qwen3.5:4b` o el modelo especializado con `ollama pull glm-ocr:q8_0`. Seleccioná una zona de texto, título o código, elegí el modelo y usá **Comparar con Ollama** para ver ambas lecturas sobre el mismo recorte. **Usar texto de Ollama** lo carga como borrador para que puedas revisarlo y guardarlo.
 
-GLM-OCR es la opción inicial. `OCR_OLLAMA_MODEL` permite agregar otro modelo de visión instalado y seleccionarlo al abrir el editor. Usá el nombre completo que aparece en `ollama list`, incluida la etiqueta.
+GLM-OCR es también el modelo inicial de **Comparar con Ollama**. `OCR_OLLAMA_MODEL` permite agregar otro modelo de visión instalado a ese selector. Usá el nombre completo que aparece en `ollama list`, incluida la etiqueta.
 
 ## Datos locales
 
@@ -77,6 +77,8 @@ La aplicación usa Rails 8.1, SQLite y Active Storage. Después de correr `bin/s
 bin/rails test
 bin/rails zeitwerk:check
 ```
+
+La interfaz usa Spectrum CSS 2 con HTML nativo y Stimulus. Rails sirve los estilos incluidos en el repositorio. Las versiones de los paquetes de Adobe figuran en `app/assets/stylesheets/spectrum.css`. El icono de las casillas proviene de `@spectrum-css/ui-icons` 1.1.2 y comparte la licencia en `licenses/spectrum-css.txt`. [Spectrum CSS](https://github.com/adobe/spectrum-css)
 
 ### Commits y versiones
 

@@ -5,9 +5,7 @@ module Api
     end
 
     def show
-      examples_task = project.ocr_tasks.where(kind: "apply_examples").last
-      render json: project.summary.merge(index: project.page_index, exports: project.export_tasks.map(&:summary),
-        examples_task: examples_task&.summary)
+      render json: project.summary.merge(index: project.page_index, exports: project.export_tasks.map(&:summary))
     end
 
     def create

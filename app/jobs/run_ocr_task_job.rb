@@ -6,13 +6,17 @@ class RunOcrTaskJob < ApplicationJob
     task = OcrTask.pending.find_by(id: id)
     return unless task
 
+    if task.kind == "apply_examples"
+      task.update!(status: "cancelled")
+      return
+    end
+
     task.update!(status: "running")
     result = case task.kind
     when "import" then import(task)
     when "recognize" then recognize(task)
     when "compare" then compare(task)
     when "export" then export(task)
-    when "apply_examples" then { changed: task.project.apply_examples }
     else raise OCR::Error, I18n.t("jobs.errors.unknown_kind")
     end
     task.update!(status: "completed", processed: task.total, result: result)
@@ -55,7 +59,7 @@ class RunOcrTaskJob < ApplicationJob
   def export(task)
     settings = task.settings
     markdown = OCR::Markdown.new(task.project, language: settings.fetch("language"),
-      ignored: settings.fetch("ignored"), force_ocr: settings.fetch("force_ocr"), verify_ocr: settings["verify_ocr"])
+      ignored: settings.fetch("ignored"), verify_ocr: settings["verify_ocr"])
     result = markdown.export(confirmed_unreviewed: settings.fetch("confirmed_unreviewed"),
       page_numbers: settings.fetch("page_numbers"), key: settings.fetch("key"),
       prepared: %w[rendering verifying].include?(task.phase)) do |phase, processed|

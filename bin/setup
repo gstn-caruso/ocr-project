@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-for dependency in ruby bundle curl pdfinfo pdftoppm pdftotext ffmpeg tesseract sha256sum flock; do
+for dependency in ruby bundle curl pdfinfo pdftoppm ffmpeg tesseract sha256sum flock; do
   if ! command -v "$dependency" >/dev/null; then
     echo "Falta instalar $dependency." >&2
     exit 1

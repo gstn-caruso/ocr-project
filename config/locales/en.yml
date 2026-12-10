@@ -36,8 +36,8 @@ en:
       other: '%{processed} of %{count} pages'
     verification:
       checked:
-        one: GLM-OCR checked %{count} region
-        other: GLM-OCR checked %{count} regions
+        one: Compared %{count} region
+        other: Compared %{count} regions
       differences:
         one: '%{count} difference'
         other: '%{count} differences'
@@ -50,7 +50,10 @@ en:
       compare_matches: The readings match.
       compare_mismatches: The readings differ.
       no_text: No text
-      error: GLM-OCR could not check this region. %{reason}
+      error: Could not compare the readings. %{reason}
+      fallback:
+        one: Tesseract provided the fallback reading for %{count} region.
+        other: Tesseract provided the fallback reading for %{count} regions.
     client:
       refresh_failed: The dashboard could not update. It will try again.
       action_failed: The detection status could not be changed.
@@ -61,7 +64,7 @@ en:
       recognize: Region OCR
       compare: OCR comparison
       export: Markdown export
-      apply_examples: Apply examples
+    legacy_apply_examples: Applying examples
     statuses:
       queued: Queued
       running: Running
@@ -71,19 +74,19 @@ en:
       cancelled: Cancelled
     phases:
       detecting: Detecting page %{page}
-      verifying: Checking with GLM-OCR
+      verifying: Comparing with Tesseract
       rendering: Generating Markdown
       preparing: Preparing pages
-      recognizing: Recognizing with Tesseract
+      recognizing: Recognizing with GLM-OCR
       comparing: Comparing the readings
       importing: Preparing the PDF
-      applying_examples: Finding similar regions
     errors:
       unavailable: The job queue is unavailable. Try again.
       missing_input: The data for this job is no longer available.
       interrupted: The job was interrupted. Try again.
       unknown_kind: Unknown job type.
       empty_ocr: No text was recognized in this region.
+      glm_empty: GLM-OCR returned an empty reading.
       importing: The PDF could not be imported.
       ollama_incomplete: Ollama returned an incomplete transcription. Try a smaller region.
       ollama_missing_model: Ollama needs the local model %{model}.
@@ -93,21 +96,22 @@ en:
       ollama_timeout: Ollama took too long to respond. Try again with a smaller region.
       ollama_offline: Could not connect to local Ollama. Check that it is running on port 11434.
     editor:
-      verify_export: Check Tesseract text with GLM-OCR
+      export_engine: GLM-OCR reads the text from each region's image.
+      tesseract_language: Language for Tesseract
+      verify_export: Compare the GLM-OCR reading with Tesseract
       import_running: Preparing %{file}…
       import_queued: '%{file} is queued…'
-      examples_queued: Applying examples is queued…
-      examples_running: Applying examples…
-      examples_completed: 'Pages updated by the last job: %{count}.'
       verifying: Checking…
       recognizing: Recognizing…
       recognition_queued: OCR queued…
       recognize: Run OCR again
-      verification_running: Checking the text with GLM-OCR…
-      recognition_running: Recognizing this region…
+      verification_running: Comparing the text with Tesseract…
+      recognition_running: Recognizing this region with GLM-OCR…
       recognition_waiting: Waiting for OCR to start…
-      export_checking: Checking with GLM-OCR · %{processed} of %{total} pages processed
-      export_report: GLM-OCR · %{checked} checked · %{differences} differences · %{unavailable} unchecked
+      recognition_fallback: Tesseract provided the fallback reading. %{reason}
+      export_checking: Comparing with Tesseract · %{processed} of %{total} pages processed
+      export_report: '%{checked} compared · %{differences} differences · %{unavailable} not compared'
+      export_fallback: Fallback readings with Tesseract (%{count})
       compare: Compare with Ollama
       comparison_running: Comparing the readings…
       comparison_queued: Comparison queued…

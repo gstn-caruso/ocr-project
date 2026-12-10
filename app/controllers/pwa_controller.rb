@@ -6,7 +6,7 @@ class PwaController < ApplicationController
       id: root_path, start_url: root_path, scope: root_path,
       name: "Mesa OCR", short_name: "Mesa OCR", lang: "es-AR", version: MesaOcr::VERSION,
       description: "Editor local de PDF con zonas editables y exportación a Markdown.",
-      display: "standalone", background_color: "#f6f7fb", theme_color: "#ffffff",
+      display: "standalone", background_color: "#f8f8f8", theme_color: "#f8f8f8",
       icons: [
         { src: "/icons/mesa-ocr-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
         { src: "/icons/mesa-ocr-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" }

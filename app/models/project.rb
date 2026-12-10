@@ -21,7 +21,7 @@ class Project < ApplicationRecord
       mode: mode, updated_at: updated_at.utc.iso8601, pending: detection_queue.length, queued_pages: detection_queue,
       detected: status_counts.sum { |(detected, _), count| detected ? count : 0 },
       reviewed: status_counts.sum { |(_, approved), count| approved ? count : 0 },
-      errors: pages.where.not(error: nil).count, examples: page_examples.count
+      errors: pages.where.not(error: nil).count
     }.stringify_keys
   end
 
@@ -133,30 +133,6 @@ class Project < ApplicationRecord
     with_lock do
       page = page_at(number)
       store_detection(page, proposals, nil) unless page.reviewable?
-    end
-  end
-
-  def save_example(number)
-    with_lock do
-      page = page_at(number)
-      unless page.approved? && page.zones.any?
-        raise OCR::Error, "Revisá la página antes de guardarla como ejemplo."
-      end
-
-      example = page_examples.find_or_initialize_by(number: number)
-      example.update!(zones: page.zones.map { |zone| zone.slice("kind", "box") })
-      touch
-    end
-  end
-
-  def apply_examples
-    with_lock do
-      examples = OCR::Examples.new(page_examples.pluck(:number, :zones).to_h.stringify_keys)
-      changed = pages.where(detected: true, approved: false).count do |page|
-        page.apply_examples(examples)
-      end
-      touch if changed.positive?
-      changed
     end
   end
 

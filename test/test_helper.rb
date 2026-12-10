@@ -4,9 +4,8 @@ require "rails/test_help"
 require "tempfile"
 
 module PdfTestFile
-  def with_pdf
-    first_page = "BT /F1 22 Tf 40 290 Td (Mesa OCR prueba) Tj ET"
-    second_page = "BT /F1 22 Tf 40 290 Td (Segunda pagina) Tj ET"
+  def with_pdf(first_page: "BT /F1 22 Tf 40 290 Td (Mesa OCR prueba) Tj ET",
+    second_page: "BT /F1 22 Tf 40 290 Td (Segunda pagina) Tj ET")
     objects = [
       "<< /Type /Catalog /Pages 2 0 R >>",
       "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",

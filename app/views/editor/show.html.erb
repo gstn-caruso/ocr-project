@@ -1,30 +1,29 @@
-  <header class="masthead">
-    <a href="#" class="brand" aria-label="Mesa OCR, proyectos"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
-    <div class="masthead-actions">
-      <span class="local">Procesamiento local</span>
-      <%= link_to t("admin.title"), admin_path(locale: I18n.locale), class: "button" %>
-    </div>
-  </header>
   <div id="notice" role="status" hidden></div>
   <p id="route-status" class="route-status" role="status" hidden></p>
   <main id="home" class="home">
     <section class="home-heading">
       <div>
         <h1>Proyectos</h1>
-        <p>Editá las zonas de tus PDF y exportalas a Markdown.</p>
+        <p>Revisá tus documentos y convertilos en Markdown editable.</p>
       </div>
       <div class="home-actions">
-        <button type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
-        <button id="delete-all-projects" class="danger" hidden>Eliminar todos</button>
-        <button type="button" class="primary open-pdf-button" id="open-pdf-button" disabled><span class="plus-icon" aria-hidden="true"></span><span id="open-pdf-label">Abrir PDF</span></button>
+        <%= link_to t("admin.title"), admin_path(locale: I18n.locale), class: "spectrum-ActionButton spectrum-ActionButton--sizeM" %>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeM" type="button" data-install-target="button" data-action="install#install" hidden>Instalar Mesa OCR</button>
+        <button type="button" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent spectrum-Button--sizeL open-pdf-button" id="open-pdf-button" disabled><span class="plus-icon" aria-hidden="true"></span><span id="open-pdf-label">Abrir PDF</span></button>
         <input id="open-pdf" type="file" accept="application/pdf,.pdf" hidden>
       </div>
     </section>
-    <div id="project-grid" class="project-grid" aria-label="Proyectos guardados"></div>
+    <section id="project-library" class="project-library" aria-labelledby="project-library-title" hidden>
+      <div class="library-heading">
+        <h2 id="project-library-title"></h2>
+        <button id="delete-all-projects" type="button" class="spectrum-Button spectrum-Button--quiet spectrum-Button--negative spectrum-Button--sizeS">Eliminar todos</button>
+      </div>
+      <div id="project-grid" class="project-grid"></div>
+    </section>
     <section id="empty-projects" class="empty-projects" hidden>
       <span class="document-icon" aria-hidden="true"></span>
       <h2>Todavía no hay proyectos</h2>
-      <button type="button" id="open-first-pdf" disabled>Abrir un PDF</button>
+      <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="open-first-pdf" disabled>Abrir un PDF</button>
     </section>
   </main>
 
@@ -32,7 +31,7 @@
       data-job-messages="<%= t("jobs.editor").merge(import_error: t("jobs.errors.importing"), statuses: t("jobs.statuses")).to_json %>" hidden>
     <header class="editor-header">
       <div class="document">
-        <a href="#" class="back" aria-label="Volver a proyectos"><span aria-hidden="true">←</span> Proyectos</a>
+        <a id="back-to-projects" href="#" class="back" aria-label="Volver a proyectos"><span aria-hidden="true">←</span> Proyectos</a>
         <div class="document-meta">
           <h1 id="document-title"></h1>
           <div class="document-progress">
@@ -43,9 +42,9 @@
       </div>
       <div class="export-header">
         <div class="actions">
-          <a id="latest-download" class="button" download hidden>Descargar .md</a>
-          <button id="export-jobs-open" type="button" aria-describedby="export-activity">Exportaciones</button>
-          <button id="export-open" type="button" class="primary" aria-describedby="export-activity">Exportar .md</button>
+          <a id="latest-download" class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" download hidden>Descargar .md</a>
+          <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" id="export-jobs-open" type="button" aria-describedby="export-activity">Exportaciones</button>
+          <button id="export-open" type="button" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="export-activity">Exportar .md</button>
         </div>
         <p id="export-activity" class="small" role="status" hidden></p>
       </div>
@@ -63,7 +62,7 @@
         </select>
         <p id="page-list-empty" class="hint" hidden>No hay páginas con este filtro.</p>
         <div id="page-list" class="page-list"></div>
-        <button id="next-pending" type="button" aria-describedby="pending-hint" disabled>Siguiente pendiente <span aria-hidden="true">→</span></button>
+        <button class="spectrum-ActionButton spectrum-ActionButton--sizeM" id="next-pending" type="button" aria-describedby="pending-hint" disabled>Siguiente pendiente <span aria-hidden="true">→</span></button>
         <p id="pending-hint" class="hint" hidden></p>
       </aside>
 
@@ -72,18 +71,18 @@
       <section id="viewer" class="viewer" aria-label="Visor del PDF">
         <div class="viewer-toolbar">
           <div class="page-navigation" role="group" aria-label="Navegación de páginas">
-            <button id="prev-page" aria-label="Página anterior" disabled>‹</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="prev-page" aria-label="Página anterior" disabled>‹</button>
             <label class="visually-hidden" for="page-input">Número de página</label>
             <input id="page-input" type="number" min="1" value="1" disabled>
             <span id="page-total" class="small muted" aria-hidden="true"></span>
-            <button id="next-page" aria-label="Página siguiente" disabled>›</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="next-page" aria-label="Página siguiente" disabled>›</button>
           </div>
           <div class="viewer-actions">
-            <button id="toggle-spread" type="button" aria-pressed="false" aria-controls="page-spread" disabled>Doble página</button>
-            <button id="draw" aria-pressed="false" disabled>Dibujar zona</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="toggle-spread" type="button" aria-pressed="false" aria-controls="page-spread" disabled>Doble página</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="draw" aria-pressed="false" disabled>Dibujar zona</button>
             <div class="zoom-controls" role="group" aria-label="Zoom de la vista previa" aria-describedby="zoom-hint" title="Usá la rueda sobre el PDF para cambiar el zoom">
               <span id="zoom-hint" class="visually-hidden">Usá la rueda sobre el PDF para cambiar el zoom y Mayús + rueda para desplazarte.</span>
-              <button id="zoom-out" type="button" aria-label="Alejar PDF" title="Alejar" disabled>−</button>
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="zoom-out" type="button" aria-label="Alejar PDF" title="Alejar" disabled>−</button>
               <label class="visually-hidden" for="zoom">Zoom del PDF</label>
               <select id="zoom" disabled>
                 <option value="page">Ajustar página</option>
@@ -98,7 +97,7 @@
                 <option value="250">250 %</option>
                 <option id="custom-zoom" value="custom" hidden></option>
               </select>
-              <button id="zoom-in" type="button" aria-label="Acercar PDF" title="Acercar" disabled>+</button>
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeS spectrum-ActionButton--quiet" id="zoom-in" type="button" aria-label="Acercar PDF" title="Acercar" disabled>+</button>
             </div>
           </div>
         </div>
@@ -107,35 +106,35 @@
             <span id="page-state" class="state-label"></span>
             <p id="page-hint" class="hint"></p>
           </div>
-          <button id="detect" type="button" aria-describedby="page-hint" disabled>Detectar página</button>
+          <button class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" id="detect" type="button" aria-describedby="page-hint" disabled>Detectar página</button>
         </div>
         <div id="canvas-scroll" class="canvas-scroll">
           <div id="canvas-placeholder" class="canvas-placeholder">
             <div class="placeholder-card">
               <span class="document-icon" aria-hidden="true"></span>
               <p id="canvas-status" role="status"></p>
-              <button id="retry-page" type="button" hidden>Volver a cargar</button>
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeM" id="retry-page" type="button" hidden>Volver a cargar</button>
             </div>
           </div>
           <div id="page-spread" class="page-spread" hidden>
             <div class="preview-page" hidden>
-              <button type="button" class="preview-page-label"></button>
+              <button type="button" class="spectrum-ActionButton spectrum-ActionButton--sizeM preview-page-label"></button>
               <div id="paper" class="paper">
                 <img id="page-image" alt="Página del PDF" draggable="false" hidden>
                 <div class="preview-page-feedback">
                   <p class="preview-page-status hint" role="status"></p>
-                  <button type="button" class="preview-retry" hidden>Reintentar</button>
+                  <button type="button" class="spectrum-ActionButton spectrum-ActionButton--sizeM preview-retry" hidden>Reintentar</button>
                 </div>
                 <div id="overlay" class="overlay" tabindex="-1"></div>
               </div>
             </div>
             <div class="preview-page" hidden>
-              <button type="button" class="preview-page-label"></button>
+              <button type="button" class="spectrum-ActionButton spectrum-ActionButton--sizeM preview-page-label"></button>
               <div id="paired-paper" class="paper">
                 <img id="paired-image" alt="Página del PDF" draggable="false" hidden>
                 <div class="preview-page-feedback">
                   <p class="preview-page-status hint" role="status"></p>
-                  <button type="button" class="preview-retry" hidden>Reintentar</button>
+                  <button type="button" class="spectrum-ActionButton spectrum-ActionButton--sizeM preview-retry" hidden>Reintentar</button>
                 </div>
               </div>
             </div>
@@ -144,9 +143,9 @@
         <div class="detection-bar">
           <p id="queue-status" class="hint" role="status"></p>
           <div class="actions">
-            <button id="pause" type="button" aria-describedby="queue-status" hidden>Pausar</button>
-            <button id="cancel" type="button" aria-describedby="queue-status" hidden>Cancelar detección</button>
-            <button id="detect-book" type="button" aria-describedby="queue-status" disabled>Detectar todo el PDF</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="pause" type="button" aria-describedby="queue-status" hidden>Pausar</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="cancel" type="button" aria-describedby="queue-status" hidden>Cancelar detección</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="detect-book" type="button" aria-describedby="queue-status" disabled>Detectar todo el PDF</button>
           </div>
         </div>
       </section>
@@ -161,19 +160,21 @@
           <label for="zone-kind">Categoría</label>
           <select id="zone-kind"></select>
           <div class="zone-actions">
-            <button id="zone-up" aria-label="Adelantar zona">↑</button>
-            <button id="zone-down" aria-label="Atrasar zona">↓</button>
-            <button id="zone-delete" class="danger" aria-keyshortcuts="Delete" title="Eliminar zona (Supr)">Eliminar</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="zone-up" aria-label="Adelantar zona">↑</button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="zone-down" aria-label="Atrasar zona">↓</button>
+            <button id="zone-delete" class="spectrum-Button spectrum-Button--quiet spectrum-Button--negative spectrum-Button--sizeS" aria-keyshortcuts="Delete" title="Eliminar zona (Supr)">Eliminar</button>
           </div>
           <label for="zone-text">Transcripción</label>
-          <textarea id="zone-text" rows="4" aria-describedby="transcription-status" placeholder="El texto se reconocerá al exportar."></textarea>
+          <div class="spectrum-Textfield spectrum-Textfield--multiline">
+            <textarea id="zone-text" class="spectrum-Textfield-input" rows="4" aria-describedby="transcription-status" placeholder="El texto se reconocerá al exportar."></textarea>
+          </div>
           <div id="zone-ocr" class="zone-ocr" hidden>
-            <label for="zone-ocr-language" class="visually-hidden">Idioma del OCR de la zona</label>
+            <label for="zone-ocr-language" class="visually-hidden"><%= t("jobs.editor.tesseract_language") %></label>
             <select id="zone-ocr-language"></select>
-            <button type="button" id="zone-ocr-run"><%= t("jobs.editor.recognize") %></button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-run"><%= t("jobs.editor.recognize") %></button>
             <label for="zone-ocr-model" class="visually-hidden">Modelo de Ollama</label>
             <select id="zone-ocr-model"></select>
-            <button type="button" id="zone-ocr-compare"><%= t("jobs.editor.compare") %></button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="zone-ocr-compare"><%= t("jobs.editor.compare") %></button>
           </div>
           <p id="transcription-status" class="hint" role="status"></p>
           <section id="ocr-comparison" class="ocr-comparison" aria-label="Comparación de OCR" hidden>
@@ -183,24 +184,16 @@
               <pre id="ocr-comparison-tesseract"></pre>
               <h3 id="ocr-comparison-model">Ollama</h3>
               <pre id="ocr-comparison-ollama"></pre>
-              <button id="use-ollama-result" type="button" hidden><%= t("jobs.editor.use_ollama") %></button>
+              <button class="spectrum-ActionButton spectrum-ActionButton--sizeM" id="use-ollama-result" type="button" hidden><%= t("jobs.editor.use_ollama") %></button>
             </div>
           </section>
-          <button id="use-ocr-result" type="button" hidden>Usar texto reconocido</button>
-          <button id="text-save" aria-describedby="transcription-status" disabled>Guardar transcripción</button>
-          <button type="button" id="text-discard" hidden>Descartar cambios</button>
+          <button class="spectrum-ActionButton spectrum-ActionButton--sizeM" id="use-ocr-result" type="button" hidden>Usar texto reconocido</button>
+          <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" id="text-save" aria-describedby="transcription-status" disabled>Guardar transcripción</button>
+          <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="button" id="text-discard" hidden>Descartar cambios</button>
         </section>
         <div class="review-footer">
-          <p id="review-hint" class="hint" role="status"></p>
-          <button id="approve" class="primary" aria-describedby="review-hint" disabled>Marcar como revisada</button>
-          <details class="examples">
-            <summary>Ejemplos <span id="example-count" class="panel-count"></span></summary>
-            <p id="examples-hint" class="hint" role="status"></p>
-            <div class="example-actions">
-              <button id="save-example" aria-describedby="examples-hint" disabled>Guardar ejemplo</button>
-              <button id="apply-examples" aria-describedby="examples-hint" disabled>Aplicar ejemplos</button>
-            </div>
-          </details>
+          <p id="review-hint" class="hint" role="status" hidden></p>
+          <button id="approve" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="review-hint" disabled>Marcar como revisada</button>
         </div>
       </aside>
     </div>
@@ -213,8 +206,8 @@
       <p class="muted">Se borrarán las copias de los PDF, las marcas, las transcripciones y las exportaciones guardadas en Mesa OCR. Esta acción es permanente.</p>
       <p id="delete-project-error" role="alert" hidden></p>
       <div class="dialog-actions">
-        <button type="button" id="delete-project-cancel" autofocus>Cancelar</button>
-        <button type="submit" id="delete-project-confirm" class="danger"></button>
+        <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="delete-project-cancel" autofocus>Cancelar</button>
+        <button type="submit" id="delete-project-confirm" class="spectrum-Button spectrum-Button--outline spectrum-Button--negative"></button>
       </div>
     </form>
   </dialog>
@@ -224,12 +217,22 @@
       <h2 id="export-title">Exportar Markdown</h2>
       <fieldset id="export-scope">
         <legend>Páginas</legend>
-        <label class="check"><input id="export-all" type="radio" name="export-scope" checked> Todo el PDF</label>
-        <label class="check"><input id="export-selected" type="radio" name="export-scope"> Elegir páginas</label>
+        <label class="spectrum-Radio spectrum-Radio--emphasized">
+          <input id="export-all" class="spectrum-Radio-input" type="radio" name="export-scope" checked>
+          <span class="spectrum-Radio-button" aria-hidden="true"></span>
+          <span class="spectrum-Radio-label">Todo el PDF</span>
+        </label>
+        <label class="spectrum-Radio spectrum-Radio--emphasized">
+          <input id="export-selected" class="spectrum-Radio-input" type="radio" name="export-scope">
+          <span class="spectrum-Radio-button" aria-hidden="true"></span>
+          <span class="spectrum-Radio-label">Elegir páginas</span>
+        </label>
       </fieldset>
       <div id="export-range-fields" hidden>
         <label for="export-range">Números de página</label>
-        <input id="export-range" type="text" autocomplete="off" aria-describedby="export-range-hint export-range-error" disabled>
+        <div class="spectrum-Textfield">
+          <input id="export-range" class="spectrum-Textfield-input" type="text" autocomplete="off" aria-describedby="export-range-hint export-range-error" disabled>
+        </div>
         <p id="export-range-hint" class="hint">Ingresá páginas y rangos separados por comas, por ejemplo, 2, 5-8, 12.</p>
         <p id="export-range-error" class="hint" role="status" hidden></p>
       </div>
@@ -238,16 +241,20 @@
         <p id="unreviewed-count"></p>
         <p id="export-preparation" class="muted"></p>
       </div>
-      <label for="ocr-language">Idioma del OCR</label>
+      <label for="ocr-language"><%= t("jobs.editor.tesseract_language") %></label>
       <select id="ocr-language" required></select>
       <fieldset id="export-categories"><legend>Categorías para incluir</legend></fieldset>
-      <label class="check"><input id="force-ocr" type="checkbox"> Hacer OCR desde la imagen</label>
-      <label class="check"><input id="verify-ocr" type="checkbox" checked> <%= t("jobs.editor.verify_export") %></label>
+      <p class="hint"><%= t("jobs.editor.export_engine") %></p>
+      <label class="spectrum-Checkbox spectrum-Checkbox--emphasized">
+        <input id="verify-ocr" class="spectrum-Checkbox-input" type="checkbox">
+        <span class="spectrum-Checkbox-box" aria-hidden="true"><span class="spectrum-Checkbox-checkmark"></span></span>
+        <span class="spectrum-Checkbox-label"><%= t("jobs.editor.verify_export") %></span>
+      </label>
       <p id="export-status" class="hint" role="status" hidden></p>
       <p id="export-hint" class="hint" role="status" hidden></p>
       <div class="dialog-actions">
-        <button type="button" id="export-close" autofocus>Cancelar</button>
-        <button type="submit" id="export-run" class="primary" aria-describedby="export-hint">Crear .md</button>
+        <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="export-close" autofocus>Cancelar</button>
+        <button type="submit" id="export-run" class="spectrum-Button spectrum-Button--fill spectrum-Button--accent" aria-describedby="export-hint">Crear .md</button>
       </div>
     </form>
   </dialog>
@@ -255,7 +262,7 @@
   <dialog id="export-jobs-dialog" aria-labelledby="export-jobs-title">
     <div class="jobs-heading">
       <h2 id="export-jobs-title">Exportaciones del proyecto</h2>
-      <button type="button" id="export-jobs-close" autofocus>Cerrar</button>
+      <button class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" type="button" id="export-jobs-close" autofocus>Cerrar</button>
     </div>
     <p id="export-jobs-empty" class="hint" hidden>Todavía no se registraron exportaciones.</p>
     <div id="export-jobs-list" class="jobs-list" aria-label="Historial de exportaciones"></div>
@@ -264,6 +271,6 @@
       <h3 id="export-preview-title">Vista previa del Markdown</h3>
       <p id="export-path" class="small muted"></p>
       <pre id="markdown-preview"></pre>
-      <a id="download" class="button" download>Descargar .md</a>
+      <a id="download" class="spectrum-Button spectrum-Button--outline spectrum-Button--secondary" download>Descargar .md</a>
     </section>
   </dialog>
