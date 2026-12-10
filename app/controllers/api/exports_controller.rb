@@ -1,8 +1,7 @@
 module Api
   class ExportsController < BaseController
     def create
-      language = payload.fetch("language")
-      OCR.validate_language!(language)
+      settings = OCR::Recognition.request_settings(payload)
 
       ignored = payload.fetch("ignored")
       unless ignored.is_a?(Array) && ignored.all? { |kind| OCR::KINDS.key?(kind) }
@@ -28,22 +27,41 @@ module Api
         end
         raise OCR::Error, "Aprobá al menos una página antes de exportar." if pages.empty?
 
-        key = "#{Time.current.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
-        project.ocr_tasks.create!(kind: "export", total: pages.length, settings: {
-          language: language, ignored: ignored,
-          verify_ocr: payload["verify_ocr"] == true,
-          confirmed_unreviewed: confirmed_unreviewed || 0, page_numbers: pages, key: key
-        })
+        project.ocr_tasks.create!(kind: "export", total: pages.length, settings: settings.merge(
+          ignored: ignored,
+          confirmed_unreviewed: confirmed_unreviewed || 0, page_numbers: pages
+        ))
       end
       task.enqueue
-      render json: task.summary, status: :accepted
+      summary = task.summary
+      task.destroy! if task.status == "failed"
+      render json: summary, status: :accepted
     end
 
     def show
-      file = OCR::ProjectFiles.new(project).exports.join(params[:key]).glob("*.md").first
-      raise ActiveRecord::RecordNotFound, "La exportación no existe." unless file
+      return head :method_not_allowed if request.head?
 
-      send_file file, type: "text/markdown; charset=utf-8", disposition: "attachment"
+      file = nil
+      task = project.ocr_tasks.find_by!(id: params[:export_id], kind: "export", status: "completed")
+      task.with_lock do
+        file = task.export_file.open("rb")
+        task.discard_export!
+      end
+      response.content_type = "application/zip"
+      response.headers["Content-Disposition"] = ActionDispatch::Http::ContentDisposition.format(
+        disposition: "attachment", filename: task.result.fetch("filename")
+      )
+      response.headers["Content-Length"] = file.size.to_s
+      chunks = Enumerator.new do |stream|
+        while (chunk = file.read(64.kilobytes))
+          stream << chunk
+        end
+      end
+      self.response_body = Rack::BodyProxy.new(chunks) { file.close }
+    rescue Errno::ENOENT
+      raise ActiveRecord::RecordNotFound, "La descarga ya no está disponible."
+    ensure
+      file&.close unless performed?
     end
 
     private

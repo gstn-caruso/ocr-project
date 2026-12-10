@@ -38,12 +38,18 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select "#home .home-actions a", text: "Administración"
     assert_select ".review-footer #approve", text: "Marcar como revisada"
     assert_select ".review-footer details", count: 0
-    assert_select "button#export-open.spectrum-Button--accent:not([disabled])", text: "Exportar .md"
+    assert_select "button#export-open.spectrum-Button--accent:not([disabled])", text: "Exportar Markdown"
+    assert_select "#export-run", text: "Descargar ZIP"
+    assert_select "dialog#export-jobs-dialog", count: 0
     assert_select "dialog#export-dialog button", text: "Cancelar"
+    assert_select "#export-progress-panel[hidden] progress#export-progress"
+    assert_select "#export-progress-panel #export-stage[role=status]"
     assert_select "dialog#export-dialog #approval-warning"
     assert_select "#export-scope input#export-all[checked]"
     assert_select "#export-range-fields[hidden] input#export-range[disabled]"
     assert_select "#export-categories legend", text: "Categorías para incluir"
+    assert_select "#export-ocr-model"
+    assert_select "#zone-ocr-model"
     assert_select "#verify-ocr:not([checked])"
     assert_select "#export-form input#force-ocr", count: 0
     assert_select "#zone-ocr[hidden] button#zone-ocr-run", text: "Rehacer OCR"
@@ -166,24 +172,30 @@ class EditorTest < ActionDispatch::IntegrationTest
       settings = { language: language, ignored: [] }
       post export_api_project_path(project), params: settings, as: :json
       assert_response :accepted
-      export = finish_ocr_task(project).fetch("result")
-      assert_equal "#{glm_text}\n", export.fetch("markdown")
+      task = finish_ocr_task(project)
+      export = task.fetch("result")
       refute export.key?("fallback")
       refute export.key?("verification")
+      assert_equal "#{glm_text}\n", download_markdown(project, task)
 
       post export_api_project_path(project), params: settings.merge(verify_ocr: true), as: :json
       assert_response :accepted
-      export = finish_ocr_task(project).fetch("result")
-      assert_equal "#{glm_text}\n", export.fetch("markdown")
+      task = finish_ocr_task(project)
+      export = task.fetch("result")
       report = export.fetch("verification")
       assert_equal [1, 1, 0], report.values_at("checked", "differences", "unavailable")
       assert_equal glm_text, report.fetch("samples").sole.fetch("ollama")
       assert_match(/Mesa OCR prueba/i, report.fetch("samples").sole.fetch("tesseract"))
       assert_equal ["glm-ocr:q8_0"] * 3, generate_requests.pluck("model")
+      assert_equal "#{glm_text}\n", download_markdown(project, task)
     end
   end
 
   test "Ollama comparison queues separately from ordinary recognition" do
+    Thread.current[:editor_test_ollama_transport] = ->(_request) do
+      { "models" => [{ "name" => "glm-ocr:q8_0", "size" => 1, "capabilities" => ["vision"] }] }
+    end
+
     with_pdf do |file|
       project = OCR::ProjectImport.from_pdf(file, "Comparación OCR.pdf")
       zone = { "id" => "snippet", "kind" => "code", "box" => [0.06, 0.1, 0.92, 0.24], "text" => "Texto guardado" }
@@ -217,6 +229,66 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal [zone], page.reload.zones
       assert page.approved?
     end
+  end
+
+  test "OCR exposes available vision models and honors the selected engine in recognition and export" do
+    previous_url = ENV["OCR_OLLAMA_URL"]
+    ENV["OCR_OLLAMA_URL"] = "https://example.com/ollama/api/"
+    generated = []
+    Thread.current[:editor_test_ollama_transport] = ->(request) do
+      case request.path
+      when "/api/tags"
+        { "models" => [
+          { "name" => "qwen3.5:9b", "size" => 1, "capabilities" => ["vision"] },
+          { "name" => "text-only:latest", "size" => 1, "capabilities" => ["completion"] },
+          { "name" => "cloud:latest", "size" => 1, "remote_model" => "cloud", "capabilities" => ["vision"] }
+        ] }
+      when "/ollama/api/tags"
+        { "models" => [{ "name" => "remote-vision:latest" }] }
+      when "/ollama/api/show"
+        assert_equal "remote-vision:latest", JSON.parse(request.body).fetch("model")
+        { "capabilities" => ["vision"] }
+      when "/api/generate", "/ollama/api/generate"
+        generated << [request.path, JSON.parse(request.body).fetch("model")]
+        { "done" => true, "response" => "Lectura por Ollama" }
+      else
+        flunk "Unexpected Ollama request #{request.path}"
+      end
+    end
+
+    get api_options_path
+    assert_response :success
+    assert_equal ["qwen3.5:9b"], response.parsed_body.fetch("ollama_models")
+    assert_equal ["remote-vision:latest"], response.parsed_body.fetch("ollama_remote_models")
+
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Motores OCR.pdf")
+      zone = { "id" => "body", "kind" => "text", "box" => [0.06, 0.1, 0.92, 0.24] }
+      page = project.pages.create!(number: 1, detected: true, approved: true, zones: [zone])
+      language = OCR.languages.first
+      url = recognize_api_project_page_path(project, 1)
+      settings = { language: language, revision: page.revision, id: "body" }
+
+      post url, params: settings.merge(engine: "tesseract"), as: :json
+      assert_response :accepted
+      result = finish_ocr_task(project).fetch("result")
+      assert_match(/Mesa OCR prueba/i, result.fetch("text"))
+      refute result.key?("fallback")
+      assert_empty generated
+
+      post url, params: settings.merge(engine: "ollama", model: "qwen3.5:9b"), as: :json
+      assert_response :accepted
+      assert_equal "Lectura por Ollama", finish_ocr_task(project).dig("result", "text")
+
+      post export_api_project_path(project), params: {
+        language: language, ignored: [], engine: "ollama_remote", model: "remote-vision:latest"
+      }, as: :json
+      assert_response :accepted
+      assert_equal "Lectura por Ollama\n", download_markdown(project, finish_ocr_task(project))
+      assert_equal [["/api/generate", "qwen3.5:9b"], ["/ollama/api/generate", "remote-vision:latest"]], generated
+    end
+  ensure
+    ENV["OCR_OLLAMA_URL"] = previous_url
   end
 
   test "a PDF can be imported, edited, reviewed, exported and deleted" do
@@ -268,18 +340,14 @@ class EditorTest < ActionDispatch::IntegrationTest
 
       post export_api_project_path(fingerprint), params: { language: OCR.languages.first, ignored: [] }, as: :json
       assert_response :accepted
-      export = finish_ocr_task(fingerprint).fetch("result")
-      assert_match(/\A# Segunda pagina\n\z/i, export.fetch("markdown"))
+      task = finish_ocr_task(fingerprint)
+      assert_match(/\A# Segunda pagina\n\z/i, download_markdown(fingerprint, task))
       assert_equal "Transcripción manual", Project.find_by!(fingerprint: fingerprint).page_at(2).zones.sole.fetch("text")
-      get "/api/projects/#{fingerprint}/exports/#{export.fetch('key')}/download"
-      assert_response :success
-      assert_equal export.fetch("markdown"), response.body.dup.force_encoding(Encoding::UTF_8)
 
       assert_difference "Project.count", -1 do
         delete api_projects_path, params: { ids: [fingerprint] }, as: :json
       end
       assert_response :success
-      refute File.exist?(export.fetch("path"))
     end
   end
 
@@ -336,14 +404,26 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal "queued", queued.fetch("status")
       assert_equal [2], project.pages.where(approved: true).pluck(:number)
       get api_project_path(project)
-      assert_equal [queued], response.parsed_body.fetch("exports")
+      assert_equal queued, response.parsed_body.fetch("export_task")
       task = finish_ocr_task(project, id: queued.fetch("id"))
+      assert_equal "packaging", task.fetch("phase")
       assert_equal 2, task.fetch("processed")
       assert_equal 2, task.fetch("total")
       export = task.fetch("result")
-      markdown = File.read(export.fetch("path"))
       assert_equal 2, export.fetch("pages")
       assert_equal 2, export.dig("fallback", "count")
+      refute export.key?("markdown")
+      refute export.key?("path")
+      staged_file = project.ocr_tasks.find(task.fetch("id")).export_file
+      assert staged_file.file?
+      get api_project_path(project)
+      assert_nil response.parsed_body.fetch("export_task")
+      refute response.parsed_body.key?("exports")
+
+      markdown = download_markdown(project, task)
+      assert_match(/\Aattachment/, response.headers.fetch("Content-Disposition"))
+      assert_includes response.headers.fetch("Content-Disposition"), "Reconocimiento.zip"
+      assert_equal response.body.bytesize.to_s, response.headers.fetch("Content-Length")
       assert_match(/\AMesa OCR prueba\n\nSegunda pagina\n\z/i, markdown)
       refute_match(/<!-- Página \d+ -->/, markdown)
       refute_includes markdown, "Ocultar encabezado"
@@ -351,10 +431,10 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_equal "ocr", project.page_at(1).zones.last.fetch("text_source")
       assert_equal manual, project.page_at(2).zones.sole
 
-      get "/api/projects/#{project.fingerprint}/exports/#{export.fetch('key')}/download"
-      assert_response :success
-      assert_match(/\Aattachment/, response.headers.fetch("Content-Disposition"))
-      assert_equal markdown, response.body.dup.force_encoding(Encoding::UTF_8)
+      refute staged_file.dirname.exist?
+      refute project.ocr_tasks.exists?(task.fetch("id"))
+      get download_export_api_project_path(project, export_id: task.fetch("id"))
+      assert_response :not_found
     end
   end
 
@@ -375,18 +455,87 @@ class EditorTest < ActionDispatch::IntegrationTest
 
       post export_api_project_path(project), params: settings.merge(page_numbers: [2, 2]), as: :json
       assert_response :accepted
-      export = finish_ocr_task(project).fetch("result")
-      assert_equal 1, export.fetch("pages")
-      markdown = export.fetch("markdown")
+      task = finish_ocr_task(project)
+      assert_equal 1, task.fetch("result").fetch("pages")
+      markdown = download_markdown(project, task)
       assert_match(/Segunda pagina/i, markdown)
       refute_match(/Mesa OCR|<!-- Página \d+ -->/i, markdown)
       assert_equal [2], project.pages.where(detected: true, approved: true).pluck(:number)
       refute project.page_at(1).persisted?
       assert_equal [1], project.reload.detection_queue
 
-      get "/api/projects/#{project.fingerprint}/exports/#{export.fetch('key')}/download"
+    end
+  end
+
+  test "the export archive contains the Markdown and unmodified figure and formula crops" do
+    first_page = <<~PDF
+      0.1 0.3 0.9 rg 30 235 250 80 re f
+      0 0 0 rg BT /F1 18 Tf 36 170 Td (Texto entre recortes) Tj ET
+      0.8 0.2 0.1 RG 5 w 40 46 m 80 100 200 25 300 100 c S
+    PDF
+    with_pdf(first_page: first_page) do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Selección gráfica.pdf")
+      figure_box = [0.05, 0.08, 0.90, 0.35]
+      formula_box = [0.08, 0.68, 0.92, 0.90]
+      zones = [
+        { kind: "figure", box: figure_box },
+        { kind: "text", box: [0.08, 0.42, 0.92, 0.56] },
+        { kind: "formula", box: formula_box }
+      ]
+      put layout_api_project_page_path(project, 1), params: { revision: 0, zones: zones }, as: :json
       assert_response :success
-      assert_equal markdown, response.body.dup.force_encoding(Encoding::UTF_8)
+      put review_api_project_page_path(project, 1), params: { revision: 1, approved: true }, as: :json
+      assert_response :success
+
+      post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [] }, as: :json
+      assert_response :accepted
+      task = finish_ocr_task(project)
+      assert_equal 1, task.dig("result", "fallback", "count")
+
+      assert_equal "Selección gráfica.zip", task.dig("result", "filename")
+      entries = download_archive(project, task)
+      folder = "Selección gráfica"
+      markdown_path = "#{folder}/#{folder}.md"
+      markdown = entries.fetch(markdown_path).dup.force_encoding(Encoding::UTF_8)
+      assert_match(/\A!\[Figura de la página 1\]\((assets\/.+\.png)\)\n\nTexto entre recortes\n\n!\[Fórmula de la página 1\]\((assets\/.+\.png)\)\n\z/i, markdown)
+      image_paths = markdown.scan(/^!\[.*\]\((assets\/.+\.png)\)$/).flatten.map { |path| "#{folder}/#{path}" }
+      assert_equal [markdown_path, *image_paths].sort, entries.keys.sort
+
+      image = project.with_pdf { |pdf| pdf.render(1, dpi: OCR::PDF::OCR_DPI) }
+      image_paths.zip([figure_box, formula_box]).each do |path, box|
+        assert OCR::PDF.crop(image, box) == entries.fetch(path), "Unexpected PNG for #{path}"
+      end
+    end
+  end
+
+  test "abandoned downloads expire and old exports are absent from the editor" do
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Descarga temporal.pdf")
+      legacy_key = "20261209-174500-aabbcc"
+      legacy_task = project.ocr_tasks.create!(kind: "export", status: "completed",
+        settings: { key: legacy_key }, result: { filename: "Anterior.md", key: legacy_key })
+      project.pages.create!(number: 1, detected: true, approved: true, zones: [])
+
+      post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [] }, as: :json
+      assert_response :accepted
+      task = project.ocr_tasks.find(finish_ocr_task(project).fetch("id"))
+      assert_enqueued_with(job: ExpireExportJob, args: [task.id], at: task.updated_at + ExpireExportJob::RETENTION)
+      assert task.export_file.exist?
+
+      get admin_jobs_path, params: { kind: "export" }
+      assert_response :success
+      assert_select ".admin-job", count: 0
+      get api_project_ocr_task_path(project, legacy_task)
+      assert_response :not_found
+
+      head download_export_api_project_path(project, export_id: task.id)
+      assert_response :method_not_allowed
+      assert task.export_file.exist?
+
+      perform_enqueued_jobs(only: ExpireExportJob, at: task.updated_at + ExpireExportJob::RETENTION)
+      refute task.export_file.dirname.exist?
+      refute OcrTask.exists?(task.id)
+      assert OcrTask.exists?(legacy_task.id)
     end
   end
 
@@ -422,7 +571,7 @@ class EditorTest < ActionDispatch::IntegrationTest
         confirmed_unreviewed: 2 }, as: :json
       assert_response :accepted
       expected_text = ["Left One", "Left Two", "Right One", "Right Two", "Right Two", "Left Two", "Right One", "Left One"].join("\n\n") + "\n"
-      assert_equal expected_text, finish_ocr_task(project).fetch("result").fetch("markdown")
+      assert_equal expected_text, download_markdown(project, finish_ocr_task(project))
       assert_equal column_order.pluck("id"), project.page_at(1).zones.pluck("id")
     end
   end
@@ -507,6 +656,7 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_equal ["cancelled", 1, 3], task.reload.values_at(:status, :processed, :total)
     get admin_path, params: { status: "cancelled" }
     assert_response :success
+    assert_select "a[href=?]", admin_sidekiq_path, text: "Sidekiq"
     assert_select "small", text: "Mesa OCR v#{Rails.root.join('VERSION').read.strip}"
     assert_select ".admin-job .state-label", text: "Cancelado"
     get admin_path, params: { status: "cancelled", locale: "en" }
@@ -516,7 +666,35 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select ".admin-job h3", text: "Region detection"
   end
 
+  test "Sidekiq Web is mounted for local clients" do
+    stylesheet = "#{admin_sidekiq_path}/stylesheets/style.css"
+    get stylesheet
+    assert_response :success
+    assert_equal "text/css", response.media_type
+
+    get stylesheet, env: { "REMOTE_ADDR" => "203.0.113.10" }
+    assert_response :not_found
+    post "#{admin_sidekiq_path}/busy", env: { "REMOTE_ADDR" => "203.0.113.10" }
+    assert_response :not_found
+  end
+
   private
+
+  def download_markdown(project, task)
+    entries = download_archive(project, task)
+    entries.select { |path, _contents| path.end_with?(".md") }.values.sole.dup.force_encoding(Encoding::UTF_8)
+  end
+
+  def download_archive(project, task)
+    get download_export_api_project_path(project, export_id: task.fetch("id"))
+    assert_response :success
+    assert_equal "application/zip", response.media_type
+    zip = Zip::File.open_buffer(response.body)
+    zip.entries.to_h do |entry|
+      path = entry.name.dup.force_encoding(Encoding::UTF_8)
+      [path, zip.read(entry)]
+    end
+  end
 
   def finish_import
     id = response.parsed_body.fetch("id")

@@ -31,10 +31,6 @@ class Project < ApplicationRecord
     end
   end
 
-  def export_tasks
-    ocr_tasks.where(kind: "export").order(id: :desc).limit(20)
-  end
-
   def page_at(number)
     validate_page!(number)
     pages.find_or_initialize_by(number: number)

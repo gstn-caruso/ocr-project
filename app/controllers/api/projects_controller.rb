@@ -5,7 +5,8 @@ module Api
     end
 
     def show
-      render json: project.summary.merge(index: project.page_index, exports: project.export_tasks.map(&:summary))
+      export_task = project.ocr_tasks.pending.find_by(kind: "export")
+      render json: project.summary.merge(index: project.page_index, export_task: export_task&.summary)
     end
 
     def create

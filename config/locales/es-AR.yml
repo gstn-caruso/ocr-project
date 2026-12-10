@@ -1,7 +1,7 @@
 es-AR:
   admin:
     title: Administración
-    description: Cola y progreso de los trabajos de todos los proyectos.
+    description: Progreso de los trabajos de todos los proyectos.
     back: Volver al editor
     refresh: Actualizar
     filter: Filtrar
@@ -9,18 +9,10 @@ es-AR:
     state: Estado
     all: Todos
     language: Idioma
-    technology: Sidekiq
-    connected: Workers conectados
-    disconnected: Sin workers conectados
-    redis_unavailable: Redis no está disponible
-    workers: Workers
-    busy: Ocupados
-    in_redis: En Redis
     counts: Trabajos por estado
     jobs: Trabajos
     empty: No hay trabajos con estos filtros.
     open_project: Abrir proyecto
-    download: Descargar .md
     pause: Pausar
     resume: Reanudar
     cancel: Cancelar
@@ -76,6 +68,7 @@ es-AR:
       detecting: Detectando la página %{page}
       verifying: Comparando con Tesseract
       rendering: Generando el Markdown
+      packaging: Empaquetando el ZIP
       preparing: Preparando las páginas
       recognizing: Reconociendo con GLM-OCR
       comparing: Comparando las lecturas
@@ -86,19 +79,26 @@ es-AR:
       interrupted: El trabajo se interrumpió. Volvé a intentarlo.
       unknown_kind: Tipo de trabajo desconocido.
       empty_ocr: No se reconoció texto en la zona.
-      glm_empty: GLM-OCR devolvió una lectura vacía.
+      ocr_model_empty: El modelo de Ollama devolvió una lectura vacía.
+      ocr_engine: Elegí un motor de OCR válido.
+      ocr_model: Elegí un modelo de Ollama de la lista.
       importing: No se pudo importar el PDF.
       ollama_incomplete: Ollama devolvió una transcripción incompleta. Probá con un recorte más chico.
-      ollama_missing_model: Ollama necesita el modelo local %{model}.
+      ollama_missing_model: El modelo %{model} no está disponible en Ollama.
       ollama_vision_model: El modelo de Ollama %{model} necesita admitir imágenes.
       ollama_http: Ollama rechazó la solicitud (HTTP %{code}).
+      ollama_remote_url: Configurá una URL válida para Ollama remoto.
+      ollama_remote_offline: No se pudo conectar a Ollama remoto.
       ollama_invalid: Ollama devolvió una respuesta inválida.
       ollama_timeout: Ollama tardó demasiado en responder. Volvé a intentarlo con un recorte más chico.
       ollama_offline: No se pudo conectar con Ollama local. Comprobá que esté iniciado en el puerto 11434.
     editor:
-      export_engine: GLM-OCR reconoce el texto desde la imagen de cada zona.
+      ocr_engine: Motor de OCR
+      ocr_remote_hint: Los recortes se envían al servidor de Ollama remoto.
+      ollama_local: Ollama local
+      ollama_remote: Ollama remoto
       tesseract_language: Idioma para Tesseract
-      verify_export: Comparar la lectura de GLM-OCR con Tesseract
+      verify_export: Comparar la lectura de Ollama con Tesseract
       import_running: Preparando %{file}…
       import_queued: '%{file} está en cola…'
       verifying: Verificando…
@@ -106,7 +106,7 @@ es-AR:
       recognition_queued: OCR en cola…
       recognize: Rehacer OCR
       verification_running: Comparando el texto con Tesseract…
-      recognition_running: Reconociendo esta zona con GLM-OCR…
+      recognition_running: Reconociendo el texto de esta zona…
       recognition_waiting: Esperando el inicio del OCR…
       recognition_fallback: Tesseract hizo la lectura de respaldo. %{reason}
       export_checking: Comparando con Tesseract · %{processed} de %{total} páginas procesadas
@@ -120,8 +120,10 @@ es-AR:
       comparison_mismatch: Las lecturas difieren. Revisalas con el recorte.
       use_ollama: Usar texto de Ollama
       empty_reading: Sin texto reconocido
-      export_completed: Markdown guardado
+      export_completed: Descarga iniciada
+      export_submitting: Iniciando la exportación…
       export_queued: Exportación en cola
       export_preparing: Preparando las páginas para exportar…
-      export_prepared: '%{processed} de %{total} páginas preparadas'
-      export_processed: '%{processed} de %{total} páginas procesadas'
+      export_prepared: Preparando páginas · %{processed} de %{total}
+      export_processed: Generando Markdown · %{processed} de %{total} páginas
+      export_packaging: Empaquetando el ZIP…

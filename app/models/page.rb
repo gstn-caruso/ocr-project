@@ -84,22 +84,21 @@ class Page < ApplicationRecord
     end
   end
 
-  def recognition_zone(expected_revision, id, language)
+  def recognition_zone(expected_revision, id)
     check_revision!(revision, expected_revision)
     zone = find_zone(id)
     unless OCR::RECOGNIZABLE_KINDS.include?(zone["kind"])
       raise OCR::Error, "Elegí una zona de texto, título o código para hacer OCR."
     end
 
-    OCR.validate_language!(language)
     zone.slice("id", "kind", "box", "text")
   end
 
-  def recognize_text(zone, language, verify: false)
+  def recognize_text(zone, language, engine: "ollama", model: OCR::Ollama::DEFAULT_MODEL, verify: false)
     check_recognition_zone!(zone)
     crop = crop_for_ocr(zone)
     code = zone.fetch("kind") == "code"
-    result = OCR::Recognition.new(language: language).recognize(crop, code: code, verify: verify) do
+    result = OCR::Recognition.new(language: language, engine: engine, model: model).recognize(crop, code: code, verify: verify) do
       yield if block_given?
     end
     reload
@@ -109,11 +108,11 @@ class Page < ApplicationRecord
     result.merge("zone" => zone)
   end
 
-  def compare_recognition(zone, language, model:)
+  def compare_recognition(zone, language, engine: "ollama", model:)
     check_recognition_zone!(zone)
     code = zone.fetch("kind") == "code"
     crop = crop_for_ocr(zone)
-    result = OCR::Recognition.new(language: language, model: model).compare(crop, code: code)
+    result = OCR::Recognition.new(language: language, engine: engine, model: model).compare(crop, code: code)
     reload
     check_recognition_zone!(zone)
     result.merge("zone" => zone)
