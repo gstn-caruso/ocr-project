@@ -21,7 +21,7 @@ class Page < ApplicationRecord
   end
 
   def zones_in_reading_order
-    return zones if !detected? || approved? || manual_order?
+    return zones if approved? || manual_order?
 
     OCR::ReadingOrder.sort(zones)
   end

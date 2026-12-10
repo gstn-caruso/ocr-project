@@ -391,30 +391,30 @@ class EditorTest < ActionDispatch::IntegrationTest
   end
 
   test "export reads whole columns in the displayed order and honors zones reordered by the user" do
-    columns = [
+    blocks = [
       ["Left One", 36, 260, [0.08, 0.10, 0.46, 0.35]],
       ["Right One", 190, 260, [0.53, 0.10, 0.90, 0.35]],
       ["Left Two", 36, 155, [0.08, 0.39, 0.46, 0.65]],
       ["Right Two", 190, 155, [0.53, 0.39, 0.90, 0.65]]
     ]
-    page_commands = columns.map { |text, x, y, _box| "BT /F1 18 Tf #{x} #{y} Td (#{text}) Tj ET" }.join("\n")
+    page_commands = blocks.map { |text, x, y, _box| "BT /F1 18 Tf #{x} #{y} Td (#{text}) Tj ET" }.join("\n")
     with_pdf(first_page: page_commands, second_page: page_commands) do |file|
       project = OCR::ProjectImport.from_pdf(file, "Dos columnas.pdf")
-      zones = columns.map do |_text, _x, _y, box|
+      zones = blocks.map do |_text, _x, _y, box|
         { "id" => SecureRandom.hex(8), "kind" => "text", "box" => box }
       end
+      column_order = [zones[0], zones[2], zones[1], zones[3]]
       project.pages.create!(number: 1, detected: true, zones: zones)
-      project.pages.create!(number: 2, detected: true, zones: zones)
-      expected_order = [zones[0], zones[2], zones[1], zones[3]]
+      project.pages.create!(number: 2, zones: zones)
 
       get api_project_page_path(project, 1)
-      assert_equal expected_order.pluck("id"), response.parsed_body.fetch("zones").pluck("id")
+      assert_equal column_order.pluck("id"), response.parsed_body.fetch("zones").pluck("id")
 
-      put layout_api_project_page_path(project, 1), params: { revision: 0, zones: expected_order }, as: :json
+      put layout_api_project_page_path(project, 2), params: { revision: 0, zones: column_order }, as: :json
       assert_response :success
       assert_equal false, response.parsed_body.fetch("manual_order")
 
-      put layout_api_project_page_path(project, 2), params: { revision: 0, zones: zones.reverse }, as: :json
+      put layout_api_project_page_path(project, 2), params: { revision: 1, zones: zones.reverse }, as: :json
       assert_response :success
       assert_equal true, response.parsed_body.fetch("manual_order")
 
@@ -423,7 +423,7 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_response :accepted
       expected_text = ["Left One", "Left Two", "Right One", "Right Two", "Right Two", "Left Two", "Right One", "Left One"].join("\n\n") + "\n"
       assert_equal expected_text, finish_ocr_task(project).fetch("result").fetch("markdown")
-      assert_equal expected_order.pluck("id"), project.page_at(1).zones.pluck("id")
+      assert_equal column_order.pluck("id"), project.page_at(1).zones.pluck("id")
     end
   end
 

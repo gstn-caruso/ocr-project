@@ -51,7 +51,7 @@ En pantallas anchas, arrastrá los separadores junto a **Páginas** y **Zonas** 
 
 ### Orden de lectura y exportación
 
-Cuando encuentra columnas en paralelo, Mesa OCR propone leer cada columna completa de arriba abajo antes de pasar a la siguiente, de izquierda a derecha. Los números sobre el PDF muestran el orden de lectura. Si lo ajustás en **Zonas**, tu orden tiene prioridad.
+Mesa OCR numera las zonas de cada columna de arriba abajo antes de pasar a la columna de la derecha. Un título que cruza las columnas inicia una nueva sección. Las notas al pie que pertenecen a una columna se leen con ella. Los fragmentos del pie de página se leen juntos al final, incluido el número de página cuando aparece abajo. Si ajustás el orden en **Zonas**, tu orden tiene prioridad. Las páginas marcadas como revisadas conservan el orden que aprobaste.
 
 Si la selección incluye páginas pendientes, la app te pide confirmar su aprobación para exportar y detecta las zonas que falten. Cada exportación respeta el orden de lectura aprobado y vuelve a reconocer el texto de los recortes con GLM-OCR, incluso si hay texto incorporado al PDF o transcripciones guardadas. Si incluye figuras o fórmulas, mové la carpeta `assets/` junto con el archivo `.md` para conservar las imágenes.
 
