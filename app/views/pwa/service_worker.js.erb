@@ -1,14 +1,14 @@
 const cachePrefix = "mesa-ocr-offline-";
 const version = "<%= MesaOcr::VERSION %>";
-const stylesheet = "<%= asset_path("application.css") %>";
+const stylesheets = ["<%= asset_path("application.css") %>", "<%= asset_path("spectrum.css") %>"];
 const offlinePage = "<%= pwa_offline_path %>";
 const startPage = "<%= root_path %>";
-const cacheName = `${cachePrefix}v${version}-${stylesheet}`;
+const cacheName = `${cachePrefix}v${version}-${stylesheets.join("-")}`;
 
 self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(cacheName);
-    await cache.addAll([offlinePage, stylesheet]);
+    await cache.addAll([offlinePage, ...stylesheets]);
     await self.skipWaiting();
   })());
 });
@@ -33,7 +33,7 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(cacheName);
       return (await cache.match(offlinePage)) || Response.error();
     }));
-  } else if (url.pathname === stylesheet) {
+  } else if (stylesheets.includes(url.pathname)) {
     event.respondWith((async () => {
       const cache = await caches.open(cacheName);
       return (await cache.match(request)) || fetch(request);

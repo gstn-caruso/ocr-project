@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="<%= I18n.locale %>">
+<html lang="<%= I18n.locale %>" class="spectrum spectrum--medium">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,7 +11,7 @@
     <%= tag.link rel: "manifest", href: pwa_manifest_path %>
     <%= tag.link rel: "icon", href: "/icons/mesa-ocr-192.png" %>
     <%= tag.link rel: "apple-touch-icon", href: "/icons/mesa-ocr-192.png" %>
-    <%= stylesheet_link_tag "application" %>
+    <%= stylesheet_link_tag "spectrum", "application" %>
     <%= javascript_importmap_tags %>
   </head>
   <body <% if controller_name == "editor" %>data-controller="editor install" data-action="beforeinstallprompt@window->install#offer appinstalled@window->install#done" data-install-worker-url-value="<%= pwa_service_worker_path %>"<% end %>>

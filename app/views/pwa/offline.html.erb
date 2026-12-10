@@ -1,21 +1,18 @@
 <!doctype html>
-<html lang="es-AR">
+<html lang="es-AR" class="spectrum spectrum--medium">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="application-version" content="<%= MesaOcr::VERSION %>">
     <%= render "layouts/theme" %>
     <title>Mesa OCR</title>
-    <%= stylesheet_link_tag "application" %>
+    <%= stylesheet_link_tag "spectrum", "application" %>
   </head>
   <body>
-    <header class="masthead">
-      <a href="<%= root_path %>" class="brand"><span class="brand-mark" aria-hidden="true"></span> Mesa OCR</a>
-    </header>
     <main class="home offline">
       <h1>El servidor local no está disponible</h1>
       <p>Abrí Mesa OCR con <code>bin/ocr-editor</code> para acceder a tus proyectos.</p>
-      <%= link_to "Volver a intentar", root_path, class: "button primary" %>
+      <%= link_to "Volver a intentar", root_path, class: "spectrum-Button spectrum-Button--fill spectrum-Button--accent" %>
     </main>
   </body>
 </html>

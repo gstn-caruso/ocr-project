@@ -36,8 +36,8 @@ es-AR:
       other: '%{processed} de %{count} páginas'
     verification:
       checked:
-        one: GLM-OCR verificó %{count} zona
-        other: GLM-OCR verificó %{count} zonas
+        one: Se comparó %{count} zona
+        other: Se compararon %{count} zonas
       differences:
         one: '%{count} diferencia'
         other: '%{count} diferencias'
@@ -50,7 +50,10 @@ es-AR:
       compare_matches: Las lecturas coinciden.
       compare_mismatches: Las lecturas difieren.
       no_text: Sin texto
-      error: GLM-OCR no pudo verificar la zona. %{reason}
+      error: No se pudieron comparar las lecturas. %{reason}
+      fallback:
+        one: Tesseract hizo la lectura de respaldo en %{count} zona.
+        other: Tesseract hizo la lectura de respaldo en %{count} zonas.
     client:
       refresh_failed: No se pudo actualizar el panel. Se volverá a intentar.
       action_failed: No se pudo cambiar el estado de la detección.
@@ -61,7 +64,7 @@ es-AR:
       recognize: OCR de una zona
       compare: Comparación de OCR
       export: Exportación Markdown
-      apply_examples: Aplicar ejemplos
+    legacy_apply_examples: Aplicación de ejemplos
     statuses:
       queued: En cola
       running: En curso
@@ -71,19 +74,19 @@ es-AR:
       cancelled: Cancelado
     phases:
       detecting: Detectando la página %{page}
-      verifying: Verificando con GLM-OCR
+      verifying: Comparando con Tesseract
       rendering: Generando el Markdown
       preparing: Preparando las páginas
-      recognizing: Reconociendo con Tesseract
+      recognizing: Reconociendo con GLM-OCR
       comparing: Comparando las lecturas
       importing: Preparando el PDF
-      applying_examples: Buscando zonas similares
     errors:
       unavailable: La cola de trabajos no está disponible. Volvé a intentarlo.
       missing_input: Ya no están disponibles los datos de este trabajo.
       interrupted: El trabajo se interrumpió. Volvé a intentarlo.
       unknown_kind: Tipo de trabajo desconocido.
       empty_ocr: No se reconoció texto en la zona.
+      glm_empty: GLM-OCR devolvió una lectura vacía.
       importing: No se pudo importar el PDF.
       ollama_incomplete: Ollama devolvió una transcripción incompleta. Probá con un recorte más chico.
       ollama_missing_model: Ollama necesita el modelo local %{model}.
@@ -93,21 +96,22 @@ es-AR:
       ollama_timeout: Ollama tardó demasiado en responder. Volvé a intentarlo con un recorte más chico.
       ollama_offline: No se pudo conectar con Ollama local. Comprobá que esté iniciado en el puerto 11434.
     editor:
-      verify_export: Verificar el texto de Tesseract con GLM-OCR
+      export_engine: GLM-OCR reconoce el texto desde la imagen de cada zona.
+      tesseract_language: Idioma para Tesseract
+      verify_export: Comparar la lectura de GLM-OCR con Tesseract
       import_running: Preparando %{file}…
       import_queued: '%{file} está en cola…'
-      examples_queued: Aplicación de ejemplos en cola…
-      examples_running: Aplicando ejemplos…
-      examples_completed: 'Páginas actualizadas en el último trabajo: %{count}.'
       verifying: Verificando…
       recognizing: Reconociendo…
       recognition_queued: OCR en cola…
       recognize: Rehacer OCR
-      verification_running: Contrastando el texto con GLM-OCR…
-      recognition_running: Reconociendo esta zona…
+      verification_running: Comparando el texto con Tesseract…
+      recognition_running: Reconociendo esta zona con GLM-OCR…
       recognition_waiting: Esperando el inicio del OCR…
-      export_checking: Verificando con GLM-OCR · %{processed} de %{total} páginas procesadas
-      export_report: GLM-OCR · %{checked} verificadas · %{differences} diferencias · %{unavailable} sin verificar
+      recognition_fallback: Tesseract hizo la lectura de respaldo. %{reason}
+      export_checking: Comparando con Tesseract · %{processed} de %{total} páginas procesadas
+      export_report: '%{checked} comparadas · %{differences} diferencias · %{unavailable} sin comparar'
+      export_fallback: Lecturas de respaldo con Tesseract (%{count})
       compare: Comparar con Ollama
       comparison_running: Comparando las lecturas…
       comparison_queued: Comparación en cola…

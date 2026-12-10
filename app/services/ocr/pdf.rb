@@ -42,21 +42,6 @@ module OCR
       [x, y, x_end - x, y_end - y]
     end
 
-    def text(page, zone, image, language:, dpi:, force_ocr: false)
-      code = zone.fetch("kind") == "code"
-      width, height = self.class.dimensions(image)
-      if !force_ocr && !code
-        x, y, crop_width, crop_height = self.class.pixels(zone.fetch("box"), width, height)
-        digital = OCR.run("pdftotext", "-f", page.to_s, "-l", page.to_s, "-r", dpi.to_s,
-          "-x", x.to_s, "-y", y.to_s, "-W", crop_width.to_s, "-H", crop_height.to_s,
-          "-cropbox", "-layout", "-nopgbrk", @path, "-").force_encoding(Encoding::UTF_8).scrub.strip
-        return [digital, "pdf"] if digital.match?(/[[:alnum:]]/) && !digital.include?("�")
-      end
-
-      crop = self.class.crop(image, zone.fetch("box"))
-      [self.class.recognize_crop(crop, language: language, dpi: dpi, code: code), "ocr"]
-    end
-
     def self.recognize_crop(crop, language:, dpi:, code: false)
       output = OCR.run("tesseract", "stdin", "stdout", *OCR.tesseract_model_options(language), "-l", language, "--dpi", dpi.to_s,
         "--psm", "6", "-c", "preserve_interword_spaces=#{code ? 1 : 0}", input: crop)

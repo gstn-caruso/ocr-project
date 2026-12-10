@@ -45,6 +45,11 @@ export function startEditor(root) {
     if (node.textContent !== text) node.textContent = text;
   }
 
+  function setButtonAccent(button, accented) {
+    button.classList.toggle("spectrum-Button--accent", accented);
+    button.classList.toggle("spectrum-Button--secondary", !accented);
+  }
+
   function jobText(name, values = {}) {
     return jobMessages[name].replace(/%\{(\w+)\}/g, (_, key) => String(values[key]));
   }
@@ -139,13 +144,11 @@ export function startEditor(root) {
     }
   }
 
-  for (const link of root.querySelectorAll('.brand, .back')) {
-    listen(link, "click", (event) => {
-      if (!state.dirty && !state.saving) return;
-      event.preventDefault();
-      notice(state.dirty ? "Guardá o descartá la transcripción para salir." : "Esperá a que termine la operación.");
-    });
-  }
+  listen(ui["back-to-projects"], "click", (event) => {
+    if (!state.dirty && !state.saving) return;
+    event.preventDefault();
+    notice(state.dirty ? "Guardá o descartá la transcripción para salir." : "Esperá a que termine la operación.");
+  });
 
   function protectDraft(event) {
     event.preventDefault();
@@ -164,39 +167,56 @@ export function startEditor(root) {
     const result = await api("/api/projects");
     if (location.hash || request !== state.homeRequest) return;
     state.homeProjects = result.projects;
-    ui["empty-projects"].hidden = result.projects.length > 0;
-    ui["delete-all-projects"].hidden = result.projects.length === 0;
+    const count = result.projects.length;
+    ui["empty-projects"].hidden = count > 0;
+    ui["project-library"].hidden = count === 0;
+    ui["project-library-title"].textContent = count === 1 ? "1 proyecto guardado" : `${count} proyectos guardados`;
     ui["project-grid"].replaceChildren(...result.projects.map(projectCard));
   }
 
   function projectCard(project) {
     const card = element("article", "project-card");
-    const link = element("a", "project-card-link");
-    link.href = `#${project.id}`;
     const cover = element("div", "cover");
+    cover.setAttribute("aria-hidden", "true");
+    const placeholder = element("span", "document-icon");
     const image = element("img");
     image.alt = "";
-    image.src = `${pageUrl(1, project.id)}/image`;
     image.loading = "lazy";
-    cover.append(image);
+    listen(image, "load", () => { image.dataset.ready = "true"; });
+    image.src = `${pageUrl(1, project.id)}/image`;
+    cover.append(placeholder, image);
     const body = element("div", "project-card-body");
-    body.append(element("h2", "", project.name));
-    body.append(element("p", "small muted", `${project.total} páginas · ${project.reviewed} revisadas`));
+    body.append(element("h3", "", project.name));
+    const pageLabel = project.total === 1 ? "página" : "páginas";
+    body.append(element("p", "small muted", `${project.total} ${pageLabel} · ${project.reviewed} revisadas`));
+
+    const detection = element("div", "project-detection");
+    const detectionDetails = element("div", "project-detection-details");
+    const detectionLabels = { running: "Detectando", paused: "Detección pausada" };
+    detectionDetails.dataset.mode = project.mode;
+    detectionDetails.append(
+      element("span", "", detectionLabels[project.mode] ?? "Páginas detectadas"),
+      element("span", "", `${project.detected}/${project.total}`),
+    );
     const progress = element("progress");
     progress.max = project.total;
     progress.value = project.detected;
     progress.setAttribute("aria-label", "Páginas detectadas");
-    const progressText = project.mode === "running"
-      ? `Detectando · ${project.detected}/${project.total}`
-      : project.mode === "paused" ? "Detección pausada" : `Continuar en página ${project.last_page}`;
-    body.append(progress, element("p", "small muted", progressText));
-    link.append(cover, body);
+    detection.append(detectionDetails, progress);
+    body.append(detection);
+
     const actions = element("div", "project-card-actions");
-    const remove = element("button", "danger", "Eliminar");
+    const link = element("a", "project-card-link", `Continuar en página ${project.last_page}`);
+    link.href = `#${project.id}`;
+    link.setAttribute("aria-label", `Continuar en página ${project.last_page} de ${project.name}`);
+    const arrow = element("span", "", "→");
+    arrow.setAttribute("aria-hidden", "true");
+    link.append(arrow);
+    const remove = element("button", "spectrum-Button spectrum-Button--quiet spectrum-Button--negative spectrum-Button--sizeS", "Eliminar");
     remove.setAttribute("aria-label", `Eliminar proyecto ${project.name}`);
     listen(remove, "click", () => confirmProjectDeletion([project], false));
-    actions.append(remove);
-    card.append(link, actions);
+    actions.append(link, remove);
+    card.append(cover, body, actions);
     return card;
   }
 
@@ -472,16 +492,15 @@ export function startEditor(root) {
     ui["next-page"].setAttribute("aria-label", state.doublePage ? "Doble página siguiente" : "Página siguiente");
     ui["toggle-spread"].disabled = !previewVisible || loadingPage || Boolean(saving || gesture);
     ui["toggle-spread"].setAttribute("aria-pressed", state.doublePage);
+    ui["toggle-spread"].classList.toggle("is-selected", state.doublePage);
     preview.setNavigationLocked(navigationLocked);
     ui["next-pending"].disabled = navigationLocked || !pending;
     ui["next-pending"].title = pending ? `Ir a la página ${pending}` : "";
     setText(ui["pending-hint"], dirty ? "Guardá o descartá la transcripción para cambiar de página."
-      : !page || loadingPage ? "" : !pending ? (page.approved ? "Todas las páginas están revisadas." : "No quedan otras páginas pendientes.") : "");
+      : page && !loadingPage && !pending && !page.approved ? "No quedan otras páginas pendientes." : "");
     ui["pending-hint"].hidden = !ui["pending-hint"].textContent;
     for (const row of ui["page-list"].children) row.disabled = navigationLocked;
-    for (const link of root.querySelectorAll(".brand, .back")) {
-      link.setAttribute("aria-disabled", Boolean(dirty || saving));
-    }
+    ui["back-to-projects"].setAttribute("aria-disabled", Boolean(dirty || saving));
 
     const labels = {
       undetected: "Detectá las zonas automáticamente o dibujalas sobre el PDF.",
@@ -519,9 +538,10 @@ export function startEditor(root) {
       : queued ? (project.mode === "paused" ? "En pausa" : "En cola")
       : page?.error ? "Reintentar detección" : page?.detected ? "Volver a detectar" : "Detectar página");
     ui.detect.disabled = projectLocked || queued || projectExporting || project.mode === "paused";
-    ui.detect.classList.toggle("primary", !ui.detect.disabled && !page?.detected);
+    setButtonAccent(ui.detect, !ui.detect.disabled && !page?.detected);
     ui.draw.disabled = layoutLocked || !imageReady;
     ui.draw.setAttribute("aria-pressed", state.drawing);
+    ui.draw.classList.toggle("is-selected", state.drawing);
     setText(ui.draw, state.drawing ? "Salir de dibujo" : "Dibujar zona");
     ui.overlay.classList.toggle("drawing", state.drawing);
     ui.overlay.classList.toggle("locked", layoutLocked);
@@ -546,34 +566,22 @@ export function startEditor(root) {
     setText(ui["queue-status"], projectTask ? queueMode : project.mode === "idle" ? counts : `${queueMode} · ${queueCount}`);
     ui["queue-status"].dataset.status = projectTask ? "busy" : project.mode;
 
-    setText(ui["zones-empty"], !page || loadingPage ? "Cargando zonas…" : page.zones.length
-      ? "Seleccioná una zona para editarla." : page.detected ? "No se encontraron zonas. Podés dibujarlas o revisar la página así."
-      : queued ? "Las zonas aparecerán cuando termine la detección." : "Todavía no hay zonas en esta página.");
-    ui["zones-empty"].hidden = Boolean(state.selected && page && !loadingPage);
-    setText(ui["review-hint"], dirty ? "Guardá o descartá el borrador antes de revisar."
+    const zonesMessage = !page || loadingPage ? "Cargando zonas…" : page.zones.length ? ""
+      : page.detected ? "No se encontraron zonas. Podés dibujarlas o revisar la página así."
+      : queued ? "Las zonas aparecerán cuando termine la detección." : "Todavía no hay zonas en esta página.";
+    setText(ui["zones-empty"], zonesMessage);
+    ui["zones-empty"].hidden = !zonesMessage;
+    const reviewHint = dirty ? "Guardá o descartá el borrador antes de revisar."
       : queued ? "Disponible al terminar la detección." : !page || loadingPage ? "Cargando página…"
       : projectExporting ? "Disponible al terminar la exportación."
       : !reviewable ? "Detectá o dibujá una zona para habilitar la revisión."
-      : page.approved ? "Reabrila si necesitás revisar sus zonas."
-      : pending ? `Al confirmar, irás a la página pendiente ${pending}.` : "Al confirmar, terminás la revisión del PDF.");
+      : page.approved ? ""
+      : pending ? `Al confirmar, irás a la página pendiente ${pending}.` : "Al confirmar, terminás la revisión del PDF.";
+    setText(ui["review-hint"], reviewHint);
+    ui["review-hint"].hidden = !reviewHint;
     setText(ui.approve, saving === "review" ? "Guardando revisión…" : page?.approved ? "Reabrir revisión" : "Marcar como revisada");
     ui.approve.disabled = layoutLocked || !reviewable;
-    ui.approve.classList.toggle("primary", !page?.approved);
-
-    const canApply = Object.values(project.index).some((item) => item.detected && !item.approved);
-    const examplesTask = project.examples_task;
-    const applyingExamples = isPendingTask(examplesTask);
-    setText(ui["example-count"], String(project.examples));
-    setText(ui["examples-hint"], projectTask?.endpoint === "examples" ? projectTask.label
-      : applyingExamples ? jobText(examplesTask.status === "queued" ? "examples_queued" : "examples_running")
-      : examplesTask?.status === "failed" ? examplesTask.error
-      : examplesTask?.status === "completed" ? jobText("examples_completed", { count: examplesTask.result.changed })
-      : !page?.approved ? "Marcá la página como revisada para guardarla como ejemplo."
-      : !page.zones.length ? "Esta página necesita zonas para servir de ejemplo."
-      : !canApply ? "Podés aplicar ejemplos cuando haya páginas detectadas por revisar."
-      : "Usá ejemplos para sugerir categorías en páginas similares.");
-    ui["save-example"].disabled = layoutLocked || !page?.approved || !page.zones.length;
-    ui["apply-examples"].disabled = projectLocked || projectExporting || applyingExamples || !project.examples || !canApply;
+    setButtonAccent(ui.approve, !page?.approved);
 
     const zoneIndex = page?.zones.findIndex((zone) => zone.id === state.selected) ?? -1;
     const zone = page?.zones[zoneIndex];
@@ -604,14 +612,17 @@ export function startEditor(root) {
     ui["use-ocr-result"].hidden = dirty || !comparableOcr || ocr.result.text === (zone?.text ?? "");
     ui["use-ocr-result"].disabled = editLocked || Boolean(waitingForOcr);
     ui["transcription-status"].dataset.status = dirty ? "attention" : ocr?.status === "failed" ? "error" : "neutral";
-    setText(ui["transcription-status"], waitingForOcr ? jobText(ocr?.phase === "verifying" ? "verification_running"
+    const transcriptionStatus = waitingForOcr ? jobText(ocr?.phase === "verifying" ? "verification_running"
       : ocr?.status === "running" ? "recognition_running" : "recognition_waiting")
       : saving === "text" ? "Guardando la transcripción…" : dirty ? "Cambios sin guardar"
       : ocr?.status === "failed" ? ocr.error
       : comparableOcr && ocr.result.text !== (zone?.text ?? "") ? "El resultado del OCR está disponible."
       : comparableOcr ? "El OCR devolvió la misma transcripción."
       : zone?.text_source === "manual" ? "Transcripción guardada"
-      : zone?.text ? "Transcripción reconocida" : "Podés transcribir ahora o hacer OCR al exportar.");
+      : zone?.text ? "Transcripción reconocida" : "Podés transcribir ahora o hacer OCR al exportar.";
+    const fallback = comparableOcr && ocr.result.fallback;
+    setText(ui["transcription-status"], fallback && !waitingForOcr
+      ? `${transcriptionStatus} · ${jobText("recognition_fallback", fallback)}` : transcriptionStatus);
 
     ui["export-open"].disabled = projectLocked || projectExporting;
     setText(ui["export-open"], projectExporting ? "Exportación en curso" : "Exportar .md");
@@ -654,9 +665,9 @@ export function startEditor(root) {
       row.setAttribute("aria-pressed", active);
       const chip = element("span", "zone-chip");
       chip.dataset.kind = zone.kind;
-      const origin = zone.source === "manual" ? "Manual" : zone.source === "example" ? `Ej. pág. ${zone.example_page}`
+      const origin = zone.source === "manual" ? "Manual"
         : ["crop", "fallback"].includes(zone.source) ? "Revisar"
-        : zone.confidence ? `${Math.round(zone.confidence * 100)} %` : "";
+        : zone.source !== "example" && zone.confidence ? `${Math.round(zone.confidence * 100)} %` : "";
       row.append(chip, element("span", "", label), element("span", "zone-score", origin));
       list.push(row);
     });
@@ -885,7 +896,6 @@ export function startEditor(root) {
     try {
       const settings = { revision, id: zoneId, language: ui["zone-ocr-language"].value };
       if (kind === "compare") Object.assign(settings, { compare: true, model: ui["zone-ocr-model"].value });
-      else settings.verify_ocr = true;
       const task = await send(`${pageUrl(number, projectId)}/recognize`, "POST", settings);
       if (isCurrentPage()) {
         if (task.kind === "recognize" && state.selected === zoneId) autoApplyOcr.add(task.id);
@@ -1007,21 +1017,14 @@ export function startEditor(root) {
   async function projectAction(endpoint, data, action, label) {
     if (state.projectTask) return;
     const id = state.project.id;
-    state.projectTask = { id, endpoint, action, label };
+    state.projectTask = { id, action, label };
     state.polling = false;
     updateControls();
     try {
       const result = await send(`${projectUrl(id)}/${endpoint}`, "POST", data);
       if (state.project?.id !== id) return;
-      if (endpoint !== "examples" || data.action === "save") {
-        state.project = { ...state.project, ...result };
-        updatePageList();
-      }
-      if (data.action === "save") notice("Ejemplo guardado");
-      if (data.action === "apply") {
-        state.project.examples_task = result;
-        notice(result.status === "failed" ? result.error : jobText("examples_queued"), result.status === "failed");
-      }
+      state.project = { ...state.project, ...result };
+      updatePageList();
     } catch (error) {
       if (state.project?.id === id) notice(error.message, true);
     } finally {
@@ -1042,10 +1045,6 @@ export function startEditor(root) {
     projectAction("queue", { action: paused ? "resume" : "pause" }, "queue", paused ? "Reanudando detección…" : "Pausando detección…");
   });
   listen(ui.cancel, "click", () => projectAction("queue", { action: "cancel" }, "queue", "Cancelando detección…"));
-  listen(ui["save-example"], "click", () =>
-    projectAction("examples", { action: "save", page: state.page.number }, "examples", "Guardando ejemplo…"));
-  listen(ui["apply-examples"], "click", () =>
-    projectAction("examples", { action: "apply", page: state.page.number }, "examples", "Aplicando ejemplos…"));
 
   function createOption(value, label) {
     const option = element("option", "", label);
@@ -1066,12 +1065,15 @@ export function startEditor(root) {
     ui["zone-ocr-model"].replaceChildren(...options.ollama_models.map((model) => createOption(model, models[model] || model)));
     for (const [id, name] of Object.entries(options.kinds)) {
       if (id === "ignore") continue;
-      const label = element("label", "check", name);
-      const checkbox = element("input");
+      const label = element("label", "spectrum-Checkbox spectrum-Checkbox--emphasized");
+      const checkbox = element("input", "spectrum-Checkbox-input");
       checkbox.type = "checkbox";
       checkbox.value = id;
       checkbox.checked = !options.ignored.includes(id);
-      label.prepend(checkbox);
+      const box = element("span", "spectrum-Checkbox-box");
+      box.setAttribute("aria-hidden", "true");
+      box.append(element("span", "spectrum-Checkbox-checkmark"));
+      label.append(checkbox, box, element("span", "spectrum-Checkbox-label", name));
       ui["export-categories"].append(label);
     }
   }
@@ -1134,7 +1136,10 @@ export function startEditor(root) {
 
   function exportTaskMessage(task) {
     if (task.status === "failed") return task.error;
-    if (task.status === "completed") return jobText("export_completed");
+    if (task.status === "completed") {
+      const fallback = task.result?.fallback;
+      return fallback ? `${jobText("export_completed")} · ${jobText("export_fallback", fallback)}` : jobText("export_completed");
+    }
     if (task.status === "queued") return jobText("export_queued");
     if (task.phase === "preparing") return jobText("export_prepared", task);
     if (task.phase === "verifying") return jobText("export_checking", task);
@@ -1165,6 +1170,8 @@ export function startEditor(root) {
       if (task.status !== "completed") row.append(element("p", "hint", exportTaskMessage(task)));
       const verification = task.result?.verification;
       if (verification) row.append(element("p", "hint", jobText("export_report", verification)));
+      const fallback = task.result?.fallback;
+      if (fallback) row.append(element("p", "hint", `${jobText("export_fallback", fallback)}. ${fallback.reason}`));
       if (task.status === "running" && task.phase) {
         const progress = element("progress");
         progress.value = task.processed;
@@ -1174,9 +1181,9 @@ export function startEditor(root) {
       }
       if (task.result) {
         const actions = element("div", "actions");
-        const preview = element("button", "", "Vista previa");
+        const preview = element("button", "spectrum-ActionButton spectrum-ActionButton--sizeM", "Vista previa");
         preview.dataset.job = task.id;
-        const download = element("a", "button", "Descargar .md");
+        const download = element("a", "spectrum-Button spectrum-Button--outline spectrum-Button--secondary", "Descargar .md");
         download.href = exportDownloadUrl(task.result);
         download.download = task.result.filename;
         download.dataset.job = `download-${task.id}`;
@@ -1293,7 +1300,6 @@ export function startEditor(root) {
     const settings = {
       language: ui["ocr-language"].value,
       ignored,
-      force_ocr: ui["force-ocr"].checked,
       verify_ocr: ui["verify-ocr"].checked,
       confirmed_unreviewed: unreviewed,
     };

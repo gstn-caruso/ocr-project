@@ -30,13 +30,13 @@
 <section class="admin-jobs" aria-labelledby="jobs-heading">
   <h2 id="jobs-heading"><%= t("admin.jobs") %></h2>
   <% if @jobs.empty? %>
-    <p class="hint"><%= t("admin.empty") %></p>
+    <p class="admin-empty hint"><%= t("admin.empty") %></p>
   <% end %>
   <% @jobs.each do |task| %>
     <article class="job-row admin-job">
       <div>
         <div class="job-heading">
-          <h3><%= @kinds.fetch(task.kind, task.kind) %></h3>
+          <h3><%= task.kind == "apply_examples" ? t("jobs.legacy_apply_examples") : @kinds.fetch(task.kind, task.kind) %></h3>
           <span class="state-label" data-status="<%= job_color(task.status) %>"><%= @statuses.fetch(task.status, task.status) %></span>
         </div>
         <p class="hint">
@@ -66,19 +66,19 @@
       </div>
       <div class="actions admin-job-actions">
         <% if task.project %>
-          <%= link_to t("admin.open_project"), root_path(anchor: task.project.fingerprint), class: "button" %>
+          <%= link_to t("admin.open_project"), root_path(anchor: task.project.fingerprint), class: "spectrum-ActionButton spectrum-ActionButton--sizeS" %>
         <% end %>
         <% if task.kind == "export" && task.result.to_h.key?("key") %>
           <%= link_to t("admin.download"), download_export_api_project_path(task.project, key: task.result.fetch("key")),
-            class: "button", download: task.result.fetch("filename") %>
+            class: "spectrum-ActionButton spectrum-ActionButton--sizeS", download: task.result.fetch("filename") %>
         <% end %>
         <% if task.kind == "detect" && %w[running queued paused].include?(task.status) %>
           <%= form_with url: queue_api_project_path(task.project, locale: I18n.locale), class: "actions" do %>
             <% action = task.status == "paused" ? "resume" : "pause" %>
-            <button type="submit" name="action" value="<%= action %>" data-job-action="<%= task.id %>-<%= action %>">
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="submit" name="action" value="<%= action %>" data-job-action="<%= task.id %>-<%= action %>">
               <%= t(action == "resume" ? "admin.resume" : "admin.pause") %>
             </button>
-            <button type="submit" name="action" value="cancel" data-job-action="<%= task.id %>-cancel"><%= t("admin.cancel") %></button>
+            <button class="spectrum-ActionButton spectrum-ActionButton--sizeS" type="submit" name="action" value="cancel" data-job-action="<%= task.id %>-cancel"><%= t("admin.cancel") %></button>
           <% end %>
         <% end %>
       </div>
@@ -88,12 +88,12 @@
     <nav class="actions" aria-label="<%= t("admin.pagination") %>">
       <% if @page > 1 %>
         <%= link_to t("admin.previous"), admin_path(@filters.to_h.merge(page: @page - 1)),
-          class: "button", data: { action: "admin#paginate", page: @page - 1 } %>
+          class: "spectrum-ActionButton spectrum-ActionButton--sizeS", data: { action: "admin#paginate", page: @page - 1 } %>
       <% end %>
       <span class="hint"><%= t("admin.page", number: @page) %></span>
       <% if @more_jobs %>
         <%= link_to t("admin.next"), admin_path(@filters.to_h.merge(page: @page + 1)),
-          class: "button", data: { action: "admin#paginate", page: @page + 1 } %>
+          class: "spectrum-ActionButton spectrum-ActionButton--sizeS", data: { action: "admin#paginate", page: @page + 1 } %>
       <% end %>
     </nav>
   <% end %>

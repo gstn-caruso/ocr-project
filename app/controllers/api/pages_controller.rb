@@ -34,7 +34,7 @@ module Api
       kind = payload["compare"] == true ? "compare" : "recognize"
       settings = { language: language, verify_ocr: payload["verify_ocr"] == true }
       if kind == "compare"
-        model = payload.fetch("model", OCR::Ollama.model)
+        model = payload.fetch("model", OCR::Ollama::DEFAULT_MODEL)
         raise OCR::Error, "Elegí un modelo de Ollama de la lista." unless OCR::Ollama.models.include?(model)
 
         settings[:model] = model

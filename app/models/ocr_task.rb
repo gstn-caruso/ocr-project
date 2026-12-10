@@ -20,7 +20,7 @@ class OcrTask < ApplicationRecord
 
   def summary(include_result: false)
     visible_result = if kind == "export" && !include_result
-      result&.slice("key", "filename", "pages")&.tap do |export|
+      result&.slice("key", "filename", "pages", "fallback")&.tap do |export|
         export["verification"] = result["verification"].except("samples") if result["verification"]
       end
     else

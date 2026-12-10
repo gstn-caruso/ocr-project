@@ -21,8 +21,6 @@ module AdminHelper
       t("jobs.phases.comparing")
     when "import"
       t("jobs.phases.importing")
-    when "apply_examples"
-      t("jobs.phases.applying_examples")
     end
   end
 

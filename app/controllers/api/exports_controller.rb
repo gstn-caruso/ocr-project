@@ -30,7 +30,7 @@ module Api
 
         key = "#{Time.current.utc.strftime('%Y%m%d-%H%M%S')}-#{SecureRandom.hex(3)}"
         project.ocr_tasks.create!(kind: "export", total: pages.length, settings: {
-          language: language, ignored: ignored, force_ocr: payload["force_ocr"] == true,
+          language: language, ignored: ignored,
           verify_ocr: payload["verify_ocr"] == true,
           confirmed_unreviewed: confirmed_unreviewed || 0, page_numbers: pages, key: key
         })

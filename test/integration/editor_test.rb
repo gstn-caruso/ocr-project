@@ -4,7 +4,25 @@ class EditorTest < ActionDispatch::IntegrationTest
   include ActiveJob::TestHelper
   include PdfTestFile
 
-  setup { host! "127.0.0.1" }
+  module OllamaTransport
+    private
+
+    def send_request(request, read_timeout:)
+      handler = Thread.current[:editor_test_ollama_transport]
+      handler ? handler.call(request) : super
+    end
+  end
+
+  OCR::Ollama.prepend(OllamaTransport)
+
+  setup do
+    host! "127.0.0.1"
+    Thread.current[:editor_test_ollama_transport] = ->(_request) do
+      raise OCR::Ollama::Unavailable, I18n.t("jobs.errors.ollama_offline")
+    end
+  end
+
+  teardown { Thread.current[:editor_test_ollama_transport] = nil }
 
   test "the web editor exposes a standalone manifest and service worker" do
     version = Rails.root.join("VERSION").read.strip
@@ -13,13 +31,21 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_select "link[rel=manifest][href=?]", pwa_manifest_path
     assert_select "meta[name=application-version][content=?]", version
+    assert_select "html.spectrum.spectrum--medium"
+    assert_select "link[rel=stylesheet][href*='spectrum']"
     assert_select "script[type=importmap]"
-    assert_select "button#export-open:not([disabled])", text: "Exportar .md"
+    assert_select "header.masthead", count: 0
+    assert_select "#home .home-actions a", text: "Administración"
+    assert_select ".review-footer #approve", text: "Marcar como revisada"
+    assert_select ".review-footer details", count: 0
+    assert_select "button#export-open.spectrum-Button--accent:not([disabled])", text: "Exportar .md"
     assert_select "dialog#export-dialog button", text: "Cancelar"
     assert_select "dialog#export-dialog #approval-warning"
     assert_select "#export-scope input#export-all[checked]"
     assert_select "#export-range-fields[hidden] input#export-range[disabled]"
     assert_select "#export-categories legend", text: "Categorías para incluir"
+    assert_select "#verify-ocr:not([checked])"
+    assert_select "#export-form input#force-ocr", count: 0
     assert_select "#zone-ocr[hidden] button#zone-ocr-run", text: "Rehacer OCR"
     assert_select "#zone-ocr[hidden] button#zone-ocr-compare", text: "Comparar con Ollama"
 
@@ -39,13 +65,17 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_response :success
     assert_match(/javascript/, response.media_type)
     assert_includes response.body, %(const version = "#{version}";)
-    assert_includes response.body, '`${cachePrefix}v${version}-${stylesheet}`'
+    assert_includes response.body, '`${cachePrefix}v${version}-${stylesheets.join("-")}`'
+    assert_match(/const stylesheets = \[.*spectrum.*\];/, response.body)
+    assert_includes response.body, "cache.addAll([offlinePage, ...stylesheets])"
     assert_includes response.body, pwa_offline_path
     assert_includes response.headers.fetch("Cache-Control"), "no-store"
 
     get pwa_offline_path
     assert_response :success
     assert_select "meta[name=application-version][content=?]", version
+    assert_select "link[rel=stylesheet][href*='spectrum']"
+    assert_select "header", count: 0
     assert_select "h1", "El servidor local no está disponible"
 
     get api_health_path
@@ -88,7 +118,9 @@ class EditorTest < ActionDispatch::IntegrationTest
         post url, params: settings, as: :json
       end
       assert_equal queued.fetch("id"), response.parsed_body.fetch("id")
-      recognized = finish_ocr_task(project).fetch("result").fetch("text")
+      result = finish_ocr_task(project).fetch("result")
+      assert_equal 1, result.dig("fallback", "count")
+      recognized = result.fetch("text")
       assert_match(/Mesa OCR prueba/i, recognized)
       assert_equal [title, empty, figure], first.reload.zones
       assert_equal 4, first.revision
@@ -101,6 +133,53 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal [title.merge("text" => recognized), empty, figure], first.reload.zones
       assert first.approved?
+    end
+  end
+
+  test "GLM-OCR supplies the default zone draft and exported text even with Tesseract comparison enabled" do
+    glm_text = "Lectura de GLM para la prueba"
+    generate_requests = []
+    Thread.current[:editor_test_ollama_transport] = ->(request) do
+      if request.path == "/api/tags"
+        { "models" => [{ "name" => "glm-ocr:q8_0", "size" => 1, "capabilities" => ["vision"] }] }
+      else
+        assert_equal "/api/generate", request.path
+        generate_requests << JSON.parse(request.body)
+        { "done" => true, "done_reason" => "stop", "response" => glm_text }
+      end
+    end
+
+    with_pdf do |file|
+      project = OCR::ProjectImport.from_pdf(file, "Lectura principal.pdf")
+      zone = { "id" => "body", "kind" => "text", "box" => [0.06, 0.1, 0.92, 0.24] }
+      page = project.pages.create!(number: 1, detected: true, approved: true, zones: [zone])
+      language = OCR.languages.first
+
+      post recognize_api_project_page_path(project, 1), params: { language: language, revision: page.revision, id: "body" }, as: :json
+      assert_response :accepted
+      draft = finish_ocr_task(project).fetch("result")
+      assert_equal glm_text, draft.fetch("text")
+      refute draft.key?("fallback")
+      refute draft.key?("verification")
+      assert_equal [zone], page.reload.zones
+
+      settings = { language: language, ignored: [] }
+      post export_api_project_path(project), params: settings, as: :json
+      assert_response :accepted
+      export = finish_ocr_task(project).fetch("result")
+      assert_equal "#{glm_text}\n", export.fetch("markdown")
+      refute export.key?("fallback")
+      refute export.key?("verification")
+
+      post export_api_project_path(project), params: settings.merge(verify_ocr: true), as: :json
+      assert_response :accepted
+      export = finish_ocr_task(project).fetch("result")
+      assert_equal "#{glm_text}\n", export.fetch("markdown")
+      report = export.fetch("verification")
+      assert_equal [1, 1, 0], report.values_at("checked", "differences", "unavailable")
+      assert_equal glm_text, report.fetch("samples").sole.fetch("ollama")
+      assert_match(/Mesa OCR prueba/i, report.fetch("samples").sole.fetch("tesseract"))
+      assert_equal ["glm-ocr:q8_0"] * 3, generate_requests.pluck("model")
     end
   end
 
@@ -184,14 +263,14 @@ class EditorTest < ActionDispatch::IntegrationTest
       put review_api_project_page_path(fingerprint, 2), params: { revision: 2, approved: true }, as: :json
       assert_response :success
 
-      post examples_api_project_path(fingerprint), params: { action: "save", page: 2 }, as: :json
-      assert_response :success
-      assert_equal 1, response.parsed_body.fetch("examples")
+      post "/api/projects/#{fingerprint}/examples", params: { action: "save", page: 2 }, as: :json
+      assert_response :not_found
 
       post export_api_project_path(fingerprint), params: { language: OCR.languages.first, ignored: [] }, as: :json
       assert_response :accepted
       export = finish_ocr_task(fingerprint).fetch("result")
-      assert_includes export.fetch("markdown"), "# Transcripción manual"
+      assert_match(/\A# Segunda pagina\n\z/i, export.fetch("markdown"))
+      assert_equal "Transcripción manual", Project.find_by!(fingerprint: fingerprint).page_at(2).zones.sole.fetch("text")
       get "/api/projects/#{fingerprint}/exports/#{export.fetch('key')}/download"
       assert_response :success
       assert_equal export.fetch("markdown"), response.body.dup.force_encoding(Encoding::UTF_8)
@@ -230,15 +309,22 @@ class EditorTest < ActionDispatch::IntegrationTest
   end
 
   test "a full export approves the pending pages and downloads one document in page order" do
-    with_pdf do |file|
+    first_page = <<~PDF
+      BT /F1 22 Tf 40 290 Td (Mesa OCR prueba) Tj ET
+      BT /F1 12 Tf 3 Tr 40 274 Td (Texto digital invisible) Tj ET
+    PDF
+    with_pdf(first_page: first_page) do |file|
       project = OCR::ProjectImport.from_pdf(file, "Reconocimiento.pdf")
+      language = OCR.languages.first
       content = { "id" => "body", "kind" => "text", "box" => [0.06, 0.1, 0.92, 0.24] }
       header = content.merge("id" => "heading", "kind" => "header", "text" => "Ocultar encabezado",
         "text_source" => "manual")
       manual = content.merge("text" => "Transcripción revisada", "text_source" => "manual")
-      project.pages.create!(number: 1, detected: true, zones: [header, content])
+      cached = content.merge("text" => "Transcripción anterior", "text_source" => "pdf",
+        "text_settings" => { "language" => language, "dpi" => OCR::PDF::OCR_DPI, "force_ocr" => false })
+      project.pages.create!(number: 1, detected: true, zones: [header, cached])
       project.pages.create!(number: 2, detected: true, approved: true, zones: [manual])
-      settings = { language: OCR.languages.first, ignored: ["header"], force_ocr: true }
+      settings = { language: language, ignored: ["header"], force_ocr: false }
 
       post export_api_project_path(project), params: settings.merge(confirmed_unreviewed: 2), as: :json
       assert_response :conflict
@@ -257,12 +343,13 @@ class EditorTest < ActionDispatch::IntegrationTest
       export = task.fetch("result")
       markdown = File.read(export.fetch("path"))
       assert_equal 2, export.fetch("pages")
-      assert_match(/\AMesa OCR[^\n]*\n\nTranscripción revisada\n\z/i, markdown)
+      assert_equal 2, export.dig("fallback", "count")
+      assert_match(/\AMesa OCR prueba\n\nSegunda pagina\n\z/i, markdown)
       refute_match(/<!-- Página \d+ -->/, markdown)
       refute_includes markdown, "Ocultar encabezado"
       assert_equal [1, 2], project.pages.where(approved: true).order(:number).pluck(:number)
       assert_equal "ocr", project.page_at(1).zones.last.fetch("text_source")
-      assert_equal "manual", project.page_at(2).zones.sole.fetch("text_source")
+      assert_equal manual, project.page_at(2).zones.sole
 
       get "/api/projects/#{project.fingerprint}/exports/#{export.fetch('key')}/download"
       assert_response :success
@@ -304,16 +391,17 @@ class EditorTest < ActionDispatch::IntegrationTest
   end
 
   test "export reads whole columns in the displayed order and honors zones reordered by the user" do
-    with_pdf do |file|
+    columns = [
+      ["Left One", 36, 260, [0.08, 0.10, 0.46, 0.35]],
+      ["Right One", 190, 260, [0.53, 0.10, 0.90, 0.35]],
+      ["Left Two", 36, 155, [0.08, 0.39, 0.46, 0.65]],
+      ["Right Two", 190, 155, [0.53, 0.39, 0.90, 0.65]]
+    ]
+    page_commands = columns.map { |text, x, y, _box| "BT /F1 18 Tf #{x} #{y} Td (#{text}) Tj ET" }.join("\n")
+    with_pdf(first_page: page_commands, second_page: page_commands) do |file|
       project = OCR::ProjectImport.from_pdf(file, "Dos columnas.pdf")
-      zones = [
-        ["Izquierda uno", [0.08, 0.10, 0.46, 0.35]],
-        ["Derecha uno", [0.53, 0.10, 0.90, 0.35]],
-        ["Izquierda dos", [0.08, 0.39, 0.46, 0.65]],
-        ["Derecha dos", [0.53, 0.39, 0.90, 0.65]]
-      ].map do |text, box|
-        { "id" => SecureRandom.hex(8), "kind" => "text", "box" => box,
-          "text" => text, "text_source" => "manual" }
+      zones = columns.map do |_text, _x, _y, box|
+        { "id" => SecureRandom.hex(8), "kind" => "text", "box" => box }
       end
       project.pages.create!(number: 1, detected: true, zones: zones)
       project.pages.create!(number: 2, detected: true, zones: zones)
@@ -333,7 +421,7 @@ class EditorTest < ActionDispatch::IntegrationTest
       post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [],
         confirmed_unreviewed: 2 }, as: :json
       assert_response :accepted
-      expected_text = (expected_order + zones.reverse).pluck("text").join("\n\n") + "\n"
+      expected_text = ["Left One", "Left Two", "Right One", "Right Two", "Right Two", "Left Two", "Right One", "Left One"].join("\n\n") + "\n"
       assert_equal expected_text, finish_ocr_task(project).fetch("result").fetch("markdown")
       assert_equal expected_order.pluck("id"), project.page_at(1).zones.pluck("id")
     end
@@ -363,6 +451,14 @@ class EditorTest < ActionDispatch::IntegrationTest
       assert_response :success
       assert_equal [1, 2], response.parsed_body.fetch("queued_pages")
       assert_equal ["2"], response.parsed_body.fetch("index").keys
+      refute response.parsed_body.key?("examples")
+      refute response.parsed_body.key?("examples_task")
+
+      retired_task = project.ocr_tasks.create!(kind: "apply_examples", settings: {})
+      RunOcrTaskJob.perform_now(retired_task.id)
+      assert_equal "cancelled", retired_task.reload.status
+      assert_equal zones, project.page_at(2).zones
+      assert_equal 1, project.page_examples.count
 
       file.rewind
       assert_no_difference "Project.count" do
