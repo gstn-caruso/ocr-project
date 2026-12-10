@@ -1,13 +1,13 @@
 module OCR
   module ReadingOrder
-    MIN_GUTTER = 0.015
-    VERTICAL_TOLERANCE = 0.005
-    MIN_SHARED_HEIGHT_FRACTION = 0.20
-    MARGIN_KINDS = %w[header footer footnote number ignore].freeze
+    MAX_ROW_TOP_OFFSET = 0.025
+    MIN_GUTTER = 0.01
 
-    Region = Struct.new(:zone, :index, :left, :top, :right, :bottom) do
-      def center_y
-        (top + bottom) / 2.0
+    ColumnSplit = Data.define(:start, :length, :left, :right) do
+      def priority
+        gutter_left = left.map { |zone| zone.fetch("box")[2] }.max
+        gutter_right = right.map { |zone| zone.fetch("box")[0] }.min
+        [left.size + right.size, gutter_right - gutter_left]
       end
     end
 
@@ -15,72 +15,115 @@ module OCR
       def sort(zones)
         return zones if zones.size < 2
 
-        regions = zones.each_with_index.map do |zone, index|
-          Region.new(zone, index, *zone.fetch("box"))
+        groups = zones.group_by do |zone|
+          case zone["kind"]
+          when "header" then :header
+          when "footer" then :footer
+          when "number"
+            _, top, _, bottom = zone.fetch("box")
+            (top + bottom) / 2.0 < 0.5 ? :header : :footer
+          else :body
+          end
         end
-        (split_columns(regions) || regions).map(&:zone)
+        sort_rows(groups.fetch(:header, [])) + sort_body(groups.fetch(:body, [])) +
+          sort_rows(groups.fetch(:footer, []))
       end
 
       private
 
-      def split_columns(regions)
-        edges = regions.flat_map { |region| [region.left, region.right] }.uniq.sort
-        gutters = edges.each_cons(2).select { |left, right| right - left >= MIN_GUTTER }
-        gutters.sort_by { |left, right| left - right }.each do |start, finish|
-          left, rest = regions.partition { |region| region.right <= start }
-          right, spanning = rest.partition { |region| region.left >= finish }
-          next unless parallel?(left, right)
+      def sort_body(zones)
+        return zones if zones.size < 2
 
-          # A spanning zone can separate sections when it leaves both columns clear.
-          sides = left + right
-          crosses_column = spanning.any? do |divider|
-            sides.any? { |side| vertical_overlap(divider, side) > VERTICAL_TOLERANCE }
+        bands = horizontal_bands(zones)
+        split = best_column_split(bands)
+        return sort_rows(zones) unless split
+
+        before = bands.take(split.start).flatten(1)
+        after = bands.drop(split.start + split.length).flatten(1)
+        sort_body(before) + sort_body(split.left) + sort_body(split.right) + sort_body(after)
+      end
+
+      # A horizontal band ends where a line across the page can pass between boxes.
+      def horizontal_bands(zones)
+        bands = []
+        band_bottom = nil
+        zones.sort_by { |zone| zone.fetch("box")[1] }.each do |zone|
+          _, top, _, bottom = zone.fetch("box")
+          if band_bottom.nil? || top >= band_bottom
+            bands << []
+            band_bottom = bottom
           end
-          next if crosses_column
-
-          return order_sections(regions, spanning, start)
+          bands.last << zone
+          band_bottom = [band_bottom, bottom].max
         end
-        nil
+        bands
       end
 
-      def order_sections(regions, spanning, gutter_start)
-        remaining = regions - spanning
-        ordered = []
-        spanning.sort_by { |region| [region.top, region.index] }.each do |divider|
-          before, remaining = remaining.partition { |region| region.center_y < divider.center_y }
-          ordered.concat(order_section(before, gutter_start))
-          ordered << divider
-        end
-        ordered.concat(order_section(remaining, gutter_start))
+      def best_column_split(bands)
+        return if bands.all?(&:one?)
+
+        # Only a box's right edge can be the left boundary of a maximal gutter.
+        edges = bands.flatten(1).map { |zone| zone.fetch("box")[2] }.uniq.sort
+        edges.filter_map do |edge|
+          column_splits(bands, edge).max_by(&:priority)
+        end.max_by(&:priority)
       end
 
-      def order_section(regions, gutter_start)
-        left, right = regions.partition { |region| region.right <= gutter_start }
-        return regions unless parallel?(left, right)
-
-        order_column(left) + order_column(right)
-      end
-
-      def order_column(regions)
-        split_columns(regions) || regions.sort_by { |region| [region.top, region.index] }
-      end
-
-      def parallel?(left, right)
-        left.any? do |first|
-          next false if MARGIN_KINDS.include?(first.zone["kind"])
-
-          right.any? do |second|
-            next false if MARGIN_KINDS.include?(second.zone["kind"])
-
-            shorter_height = [first.bottom - first.top, second.bottom - second.top].min
-            overlap = vertical_overlap(first, second)
-            overlap >= VERTICAL_TOLERANCE && overlap >= shorter_height * MIN_SHARED_HEIGHT_FRACTION
+      def column_splits(bands, edge)
+        runs = bands.chunk do |band|
+          band.all? do |zone|
+            left, _, right = zone.fetch("box")
+            right <= edge || left >= edge + MIN_GUTTER
           end
         end
+
+        next_band = 0
+        runs.filter_map do |clear, run|
+          start = next_band
+          next_band += run.size
+          next unless clear && run.any? { |band| straddles_gutter?(band, edge) }
+
+          left, right = run.flatten(1).partition { |zone| zone.fetch("box")[2] <= edge }
+          ColumnSplit.new(start, run.size, left, right)
+        end
       end
 
-      def vertical_overlap(first, second)
-        [first.bottom, second.bottom].min - [first.top, second.top].max
+      # Both sides must occupy the same band. Two isolated, diagonally placed
+      # paragraphs still read from top to bottom.
+      def straddles_gutter?(band, edge)
+        band.any? { |zone| zone.fetch("box")[2] <= edge } &&
+          band.any? { |zone| zone.fetch("box")[0] > edge }
+      end
+
+      def sort_rows(zones)
+        top_to_bottom = zones.sort_by.with_index do |zone, index|
+          left, top = zone.fetch("box")
+          [top, left, index]
+        end
+
+        rows = []
+        top_to_bottom.each do |zone|
+          row = rows.last
+          if row && fits_row?(zone, row)
+            row << zone
+          else
+            rows << [zone]
+          end
+        end
+        rows.flat_map { |row| row.sort_by { |zone| zone.fetch("box").first } }
+      end
+
+      def fits_row?(zone, row)
+        left, top, right, bottom = zone.fetch("box")
+        _, row_top, _, row_bottom = row.first.fetch("box")
+        # Compare with where the row starts so a tall box cannot pull in lower rows.
+        shorter_height = [bottom - top, row_bottom - row_top].min
+        return false if top - row_top > [MAX_ROW_TOP_OFFSET, shorter_height / 2.0].min
+
+        row.none? do |other|
+          other_left, _, other_right = other.fetch("box")
+          left < other_right && other_left < right
+        end
       end
     end
   end

@@ -747,7 +747,10 @@ export function startEditor(root) {
   function saveLayout(zones, selectNew = false) {
     const values = zones.map(({ id, kind, box }) => ({ id, kind, box }));
     editPage("layout", { zones: values }, (page) => {
-      if (selectNew) state.selected = page.zones.at(-1)?.id;
+      if (selectNew) {
+        const existingIds = new Set(values.map(({ id }) => id));
+        state.selected = page.zones.find(({ id }) => !existingIds.has(id))?.id;
+      }
     });
   }
 
