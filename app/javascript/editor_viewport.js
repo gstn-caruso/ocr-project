@@ -113,6 +113,7 @@ export function pdfPreview(ui, signal, onChange) {
     retry: view.querySelector(".preview-retry"),
   }));
   let active;
+  let companionNumber;
 
   function setStatus(slot, status) {
     slot.view.dataset.status = status;
@@ -120,7 +121,6 @@ export function pdfPreview(ui, signal, onChange) {
     slot.feedback.hidden = status === "ready";
     slot.retry.hidden = status !== "error";
     slot.status.textContent = status === "error" ? "No se pudo mostrar la página." : status === "loading" ? "Cargando página…" : "";
-    overlay.hidden = active?.view.dataset.status !== "ready";
   }
 
   function load(slot) {
@@ -156,6 +156,7 @@ export function pdfPreview(ui, signal, onChange) {
   return {
     show(numbers, activeNumber, urlFor, doublePage) {
       spread.classList.toggle("two-pages", doublePage);
+      companionNumber = numbers.find((number) => number !== activeNumber);
       let changed = false;
       slots.forEach((slot, index) => {
         const number = numbers[index];
@@ -174,8 +175,9 @@ export function pdfPreview(ui, signal, onChange) {
         if (selected) {
           active = slot;
           slot.label.setAttribute("aria-current", "page");
-          if (overlay.parentElement !== slot.paper) slot.paper.append(overlay);
         } else slot.label.removeAttribute("aria-current");
+        const layer = selected ? overlay : ui["companion-overlay"];
+        if (layer.parentElement !== slot.paper) slot.paper.append(layer);
         const url = urlFor(number);
         if (slot.url === url) return;
         changed = true;
@@ -183,13 +185,12 @@ export function pdfPreview(ui, signal, onChange) {
         slot.image.alt = `Página ${number} del PDF`;
         load(slot);
       });
-      overlay.hidden = !this.activeReady;
       return changed;
     },
     reset() {
       active = null;
+      companionNumber = undefined;
       slots.forEach(clear);
-      overlay.hidden = true;
       spread.hidden = true;
     },
     setNavigationLocked(locked) {
@@ -207,6 +208,7 @@ export function pdfPreview(ui, signal, onChange) {
       }
     },
     get pages() { return slots.filter((slot) => !slot.view.hidden); },
+    get companionNumber() { return companionNumber; },
     get activeReady() { return active?.view.dataset.status === "ready"; },
     get anyReady() { return this.pages.some((slot) => slot.view.dataset.status === "ready"); },
   };
