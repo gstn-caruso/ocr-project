@@ -4,14 +4,19 @@ class OcrTask < ApplicationRecord
 
   scope :pending, -> { where(status: %w[queued running]) }
   scope :active, -> { where(status: %w[queued running paused]) }
+  scope :pending_worker_tasks, -> { pending.where(kind: %w[import recognize compare export]) }
+  scope :completed_zip_exports, -> {
+    where(kind: "export", status: "completed").where("json_extract(result, '$.filename') LIKE '%.zip'")
+  }
+  scope :expirable_exports, -> { completed_zip_exports.or(where(kind: "export", status: "failed")) }
 
   def running?
     status == "running"
   end
 
   def enqueue
-    RunOcrTaskJob.perform_later(id)
-  rescue RedisClient::Error => failure
+    RunOcrTaskJob.enqueue_task(id)
+  rescue SolidQueue::Job::EnqueueError => failure
     Rails.logger.warn("No se pudo encolar el trabajo OCR #{id}: #{failure.class}")
     self.class.where(id: id, status: "queued").update_all(status: "failed",
       error: I18n.t("jobs.errors.unavailable"), updated_at: Time.current)

@@ -508,12 +508,9 @@ class EditorTest < ActionDispatch::IntegrationTest
     end
   end
 
-  test "abandoned downloads expire and old exports are absent from the editor" do
+  test "abandoned ZIP downloads expire and completed exports are absent from administration" do
     with_pdf do |file|
       project = OCR::ProjectImport.from_pdf(file, "Descarga temporal.pdf")
-      legacy_key = "20261209-174500-aabbcc"
-      legacy_task = project.ocr_tasks.create!(kind: "export", status: "completed",
-        settings: { key: legacy_key }, result: { filename: "Anterior.md", key: legacy_key })
       project.pages.create!(number: 1, detected: true, approved: true, zones: [])
 
       post export_api_project_path(project), params: { language: OCR.languages.first, ignored: [] }, as: :json
@@ -525,8 +522,6 @@ class EditorTest < ActionDispatch::IntegrationTest
       get admin_jobs_path, params: { kind: "export" }
       assert_response :success
       assert_select ".admin-job", count: 0
-      get api_project_ocr_task_path(project, legacy_task)
-      assert_response :not_found
 
       head download_export_api_project_path(project, export_id: task.id)
       assert_response :method_not_allowed
@@ -535,7 +530,8 @@ class EditorTest < ActionDispatch::IntegrationTest
       perform_enqueued_jobs(only: ExpireExportJob, at: task.updated_at + ExpireExportJob::RETENTION)
       refute task.export_file.dirname.exist?
       refute OcrTask.exists?(task.id)
-      assert OcrTask.exists?(legacy_task.id)
+      get api_project_ocr_task_path(project, task)
+      assert_response :not_found
     end
   end
 
@@ -603,12 +599,6 @@ class EditorTest < ActionDispatch::IntegrationTest
       refute response.parsed_body.key?("examples")
       refute response.parsed_body.key?("examples_task")
 
-      retired_task = project.ocr_tasks.create!(kind: "apply_examples", settings: {})
-      RunOcrTaskJob.perform_now(retired_task.id)
-      assert_equal "cancelled", retired_task.reload.status
-      assert_equal zones, project.page_at(2).zones
-      assert_equal 1, project.page_examples.count
-
       file.rewind
       assert_no_difference "Project.count" do
         assert_equal project, OCR::ProjectImport.new(file, "Archivo anterior.pdf").call(legacy: state)
@@ -656,7 +646,6 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_equal ["cancelled", 1, 3], task.reload.values_at(:status, :processed, :total)
     get admin_path, params: { status: "cancelled" }
     assert_response :success
-    assert_select "a[href=?]", admin_sidekiq_path, text: "Sidekiq"
     assert_select "small", text: "Mesa OCR v#{Rails.root.join('VERSION').read.strip}"
     assert_select ".admin-job .state-label", text: "Cancelado"
     get admin_path, params: { status: "cancelled", locale: "en" }
@@ -666,16 +655,29 @@ class EditorTest < ActionDispatch::IntegrationTest
     assert_select ".admin-job h3", text: "Region detection"
   end
 
-  test "Sidekiq Web is mounted for local clients" do
-    stylesheet = "#{admin_sidekiq_path}/stylesheets/style.css"
-    get stylesheet
-    assert_response :success
-    assert_equal "text/css", response.media_type
+  test "a queue enqueue error returns 503 for detection and a failed job for an import" do
+    adapter = ActiveJob::QueueAdapters::TestAdapter.new
+    def adapter.enqueue(_job)
+      raise SolidQueue::Job::EnqueueError, "queue database unavailable"
+    end
+    DetectPagesJob.enable_test_adapter(adapter)
+    RunOcrTaskJob.enable_test_adapter(adapter)
 
-    get stylesheet, env: { "REMOTE_ADDR" => "203.0.113.10" }
-    assert_response :not_found
-    post "#{admin_sidekiq_path}/busy", env: { "REMOTE_ADDR" => "203.0.113.10" }
-    assert_response :not_found
+    project = Project.create!(fingerprint: "d" * 64, name: "Cola no disponible", total: 2)
+    post detect_api_project_path(project), params: { scope: "page", page: 2 }, as: :json
+    assert_response :service_unavailable
+    assert_equal I18n.t("jobs.errors.unavailable"), response.parsed_body.fetch("error")
+    assert_equal [2], project.reload.detection_queue
+
+    with_pdf do |pdf|
+      post "/api/projects", params: pdf.read, headers: { "Content-Type" => "application/pdf" }
+      assert_response :accepted
+      assert_equal ["failed", I18n.t("jobs.errors.unavailable")], response.parsed_body.values_at("status", "error")
+      refute OcrTask.find(response.parsed_body.fetch("id")).source_upload.attached?
+    end
+  ensure
+    DetectPagesJob.disable_test_adapter
+    RunOcrTaskJob.disable_test_adapter
   end
 
   private

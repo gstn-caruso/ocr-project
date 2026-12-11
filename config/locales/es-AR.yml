@@ -56,7 +56,6 @@ es-AR:
       recognize: OCR de una zona
       compare: Comparación de OCR
       export: Exportación Markdown
-    legacy_apply_examples: Aplicación de ejemplos
     statuses:
       queued: En cola
       running: En curso

@@ -21,7 +21,7 @@ module Api
       render json: { error: error.message }, status: :conflict
     end
 
-    rescue_from RedisClient::Error do
+    rescue_from SolidQueue::Job::EnqueueError do
       render json: { error: t("jobs.errors.unavailable") }, status: :service_unavailable
     end
 

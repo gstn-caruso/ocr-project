@@ -3,14 +3,32 @@ default: &default
   timeout: 5000
   pool: <%= Integer(ENV.fetch("RAILS_MAX_THREADS", 5)) + 2 %>
 
-development:
+queue: &queue
   <<: *default
-  database: <%= Rails.configuration.x.ocr.data_directory.join("development.sqlite3").to_s.inspect %>
+  pool: 5
+  migrations_paths: db/queue_migrate
+  schema_dump: queue_schema.rb
+
+development:
+  primary:
+    <<: *default
+    database: <%= Rails.configuration.x.ocr.data_directory.join("development.sqlite3").to_s.inspect %>
+  queue:
+    <<: *queue
+    database: <%= Rails.configuration.x.ocr.data_directory.join("development_queue.sqlite3").to_s.inspect %>
 
 test:
-  <<: *default
-  database: <%= Rails.configuration.x.ocr.data_directory.join("test.sqlite3").to_s.inspect %>
+  primary:
+    <<: *default
+    database: <%= Rails.configuration.x.ocr.data_directory.join("test.sqlite3").to_s.inspect %>
+  queue:
+    <<: *queue
+    database: <%= Rails.configuration.x.ocr.data_directory.join("test_queue.sqlite3").to_s.inspect %>
 
 production:
-  <<: *default
-  database: <%= Rails.configuration.x.ocr.data_directory.join("production.sqlite3").to_s.inspect %>
+  primary:
+    <<: *default
+    database: <%= Rails.configuration.x.ocr.data_directory.join("production.sqlite3").to_s.inspect %>
+  queue:
+    <<: *queue
+    database: <%= Rails.configuration.x.ocr.data_directory.join("production_queue.sqlite3").to_s.inspect %>

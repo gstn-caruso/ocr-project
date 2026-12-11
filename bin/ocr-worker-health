@@ -1,12 +1,20 @@
 #!/usr/bin/env ruby
-require "bundler/setup"
-require "sidekiq/api"
+require_relative "../config/environment"
 require "socket"
 
-Sidekiq.configure_client { |config| config.redis = { path: ENV.fetch("OCR_REDIS_SOCKET") } }
-hostname = Socket.gethostname
-cutoff = Time.now.to_f - 20
-ready = Sidekiq::ProcessSet.new(false).any? do |worker|
-  worker["hostname"] == hostname && worker["beat"].to_f >= cutoff && !worker.stopping?
+kinds = %w[Worker Dispatcher]
+processes = SolidQueue::Process.where(
+  kind: kinds, hostname: Socket.gethostname, last_heartbeat_at: SolidQueue.process_alive_threshold.ago..
+)
+alive = processes.select do |process|
+  Process.kill(0, process.pid)
+  true
+rescue Errno::ESRCH
+  false
+rescue Errno::EPERM
+  true
 end
-abort "Sidekiq todavía no reporta actividad." unless ready
+ready = alive.group_by(&:supervisor_id).any? do |_supervisor, children|
+  (kinds - children.map(&:kind)).empty?
+end
+abort "Solid Queue todavía no reporta actividad del worker y del dispatcher." unless ready

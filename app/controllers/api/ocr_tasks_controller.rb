@@ -1,11 +1,8 @@
 module Api
   class OcrTasksController < BaseController
     def show
-      task = project.ocr_tasks.find(params[:id])
-      if task.kind == "export" && task.settings.key?("key")
-        raise ActiveRecord::RecordNotFound, "La descarga ya no está disponible."
-      end
-
+      tasks = project.ocr_tasks
+      task = tasks.where.not(kind: "export").or(tasks.pending).or(tasks.expirable_exports).find(params[:id])
       render json: task.summary
     end
   end

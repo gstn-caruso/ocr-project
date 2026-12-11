@@ -16,7 +16,7 @@
     <article class="job-row admin-job">
       <div>
         <div class="job-heading">
-          <h3><%= task.kind == "apply_examples" ? t("jobs.legacy_apply_examples") : @kinds.fetch(task.kind, task.kind) %></h3>
+          <h3><%= @kinds.fetch(task.kind, task.kind) %></h3>
           <span class="state-label" data-status="<%= job_color(task.status) %>"><%= @statuses.fetch(task.status, task.status) %></span>
         </div>
         <p class="hint">

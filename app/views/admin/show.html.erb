@@ -8,7 +8,6 @@
     </div>
     <div class="home-actions">
       <%= link_to t("admin.back"), root_path, class: "spectrum-ActionButton spectrum-ActionButton--sizeM" %>
-      <%= link_to "Sidekiq", admin_sidekiq_path, class: "spectrum-ActionButton spectrum-ActionButton--sizeM" %>
       <nav aria-label="<%= t("admin.language") %>">
         <% if I18n.locale == :en %>
           <%= link_to "Español", admin_path(@filters.to_h.merge(locale: :"es-AR", page: @page)), class: "spectrum-ActionButton spectrum-ActionButton--sizeM", lang: "es-AR" %>
