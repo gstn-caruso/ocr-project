@@ -8,7 +8,10 @@ class Project < ApplicationRecord
   validates :name, presence: true
   validates :total, numericality: { only_integer: true, greater_than: 0 }
 
-  scope :running, -> { where(mode: "running").order(detection_priority_at: :desc, id: :asc) }
+  scope :running, -> {
+    where(mode: "running").where("json_array_length(detection_queue) > 0")
+      .order(detection_priority_at: :desc, id: :asc)
+  }
 
   def to_param
     fingerprint
@@ -99,6 +102,8 @@ class Project < ApplicationRecord
 
       detection_task.update!(status: mode == "paused" ? "paused" : "queued", page_number: nil)
     end
+  rescue ActiveRecord::RecordNotFound
+    # A project can be deleted after the recovery scan reads it.
   end
 
   def start_detection

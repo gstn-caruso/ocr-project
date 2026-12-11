@@ -2,9 +2,6 @@ Rails.application.routes.draw do
   root "editor#show"
   get "admin" => "admin#show", as: :admin
   get "admin/jobs" => "admin#jobs", as: :admin_jobs
-  constraints ->(request) { request.local? } do
-    mount Sidekiq::Web, at: "/admin/sidekiq", as: :admin_sidekiq
-  end
   get "manifest" => "pwa#manifest", as: :pwa_manifest
   get "service-worker" => "pwa#service_worker", as: :pwa_service_worker
   get "offline" => "pwa#offline", as: :pwa_offline

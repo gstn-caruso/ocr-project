@@ -14,13 +14,13 @@ cd ocr-project
 docker compose up -d --build --wait
 ```
 
-Abrí [Mesa OCR en 127.0.0.1:4567](http://127.0.0.1:4567). En el primer arranque, Compose descarga el detector y los datos de idioma de Tesseract que falten, prepara SQLite e inicia Rails, Sidekiq y Redis.
+Abrí [Mesa OCR en 127.0.0.1:4567](http://127.0.0.1:4567). En el primer arranque, Compose descarga el detector y los datos de idioma de Tesseract que falten, prepara las bases SQLite e inicia Rails y el worker de Solid Queue.
 
-Para actualizar una instalación existente, ejecutá el mismo comando de Compose desde el repositorio actualizado. Podés confirmar la versión del servidor en [`/api/health`](http://127.0.0.1:4567/api/health).
+Para actualizar, ejecutá el mismo comando de Compose desde el repositorio actualizado. Podés confirmar la versión del servidor en [`/api/health`](http://127.0.0.1:4567/api/health).
 
 ### Instalación local sin Docker
 
-En Linux, necesitás Git, Ruby 4.0, Bundler 4, `curl`, Poppler (`pdfinfo` y `pdftoppm`), FFmpeg, Tesseract 4 o posterior, `sha256sum` y `flock`. Para la cola, instalá Redis 7+ o Valkey 7.2+ con sus herramientas de línea de comandos.
+En Linux, necesitás Git, Ruby 4.0, Bundler 4, `curl`, Poppler (`pdfinfo` y `pdftoppm`), FFmpeg, Tesseract 4 o posterior, `sha256sum` y `flock`.
 
 ```bash
 git clone https://github.com/gstn-caruso/ocr-project.git
@@ -29,7 +29,7 @@ bin/setup
 bin/ocr-editor
 ```
 
-`bin/setup` instala las gemas, prepara SQLite y descarga el detector y los modelos de Tesseract que falten para español, inglés, portugués, francés, alemán e italiano. El lanzador abre el editor e inicia Sidekiq y la cola local. Usá `OCR_NO_WINDOW=1 bin/ocr-editor` para iniciar Rails en primer plano.
+`bin/setup` instala las gemas, prepara las bases SQLite y descarga el detector y los modelos de Tesseract que falten para español, inglés, portugués, francés, alemán e italiano. El lanzador abre el editor e inicia el worker de Solid Queue en segundo plano. Usá `OCR_NO_WINDOW=1 bin/ocr-editor` para iniciar Rails en primer plano.
 
 Con cualquiera de las dos instalaciones, Chrome o Chromium ofrecen **Instalar Mesa OCR** para abrir la aplicación en su propia ventana. Con los modelos descargados y el servidor local en ejecución, podés trabajar sin conexión a Internet con Tesseract u Ollama local.
 
@@ -73,32 +73,31 @@ Para usar **Ollama remoto**, configurá `OCR_OLLAMA_URL` con la dirección del s
 
 ## Datos y administración
 
-Los PDF, las marcas y las transcripciones se guardan en `projects/` por defecto. Usá una sola instalación por directorio de datos. Al actualizar desde versiones anteriores, la preparación de Compose y `bin/setup` importan los proyectos existentes. También podés ejecutar `bin/rails ocr:import_legacy`. La importación usa la huella SHA-256 del PDF para evitar duplicados.
+Los PDF, las marcas, las transcripciones y la cola se guardan en `projects/` por defecto. La cola usa su propia base SQLite, `development_queue.sqlite3` en la configuración predeterminada. Usá una sola instalación por directorio de datos. Al actualizar desde versiones anteriores, la preparación de Compose y `bin/setup` importan los proyectos existentes. También podés ejecutar `bin/rails ocr:import_legacy`. La importación usa la huella SHA-256 del PDF para evitar duplicados.
 
 La copia temporal del ZIP se elimina al servir la descarga o a los 30 minutos si queda pendiente. Guardá el ZIP descargado para conservar el resultado de esa exportación.
 
 | Variable | Para qué sirve |
 | --- | --- |
 | `OCR_PORT` | Puerto del editor. El predeterminado es `4567`. |
-| `OCR_DATA_DIR` | Directorio de proyectos. El predeterminado es `projects/`. |
+| `OCR_DATA_DIR` | Directorio de proyectos y de la cola. El predeterminado es `projects/`. |
 | `OCR_UID` y `OCR_GID` | Identificadores del usuario que ejecuta los procesos en Compose. Ambos usan `1000` por defecto. |
-| `REDIS_URL` | Conecta el lanzador nativo con una instancia existente para la cola. |
 | `OCR_OLLAMA_MODEL` | Prioriza el modelo local indicado si está instalado. |
 | `OCR_OLLAMA_URL` y `OCR_OLLAMA_API_KEY` | Dirección y, si el servidor lo requiere, token de Ollama remoto. |
 
-En el [panel de administración](http://127.0.0.1:4567/admin) podés seguir los trabajos por proyecto en español o inglés. Abrí [Sidekiq](http://127.0.0.1:4567/admin/sidekiq) para inspeccionar colas, workers y reintentos. Si Compose falla al arrancar, consultá `docker compose ps` y `docker compose logs prepare web worker`.
+En el panel de administración podés seguir los trabajos por proyecto en español o inglés. Si Compose falla al arrancar, consultá `docker compose ps` y `docker compose logs prepare web worker`. En una instalación nativa, el registro de la cola está en `worker.log` dentro de `OCR_DATA_DIR`. [Panel de administración](http://127.0.0.1:4567/admin)
 
 ## Arquitectura
 
-El navegador usa Stimulus para interactuar con Rails. Rails guarda los proyectos en SQLite y encola los trabajos en Redis o Valkey. Sidekiq ejecuta las importaciones, la detección y el OCR, y escribe el ZIP temporal que Rails sirve al navegador.
+El navegador usa Stimulus para interactuar con Rails. Rails guarda los proyectos y la cola en bases SQLite separadas. Solid Queue ejecuta las importaciones, la detección, el OCR de zonas, las comparaciones y las exportaciones en un worker de dos hilos separado de Puma. Un dispatcher activa los trabajos programados, como el vencimiento de los ZIP. El supervisor busca trabajos interrumpidos al arrancar y programa una revisión cada minuto.
 
 ```mermaid
 flowchart TB
     accTitle: Arquitectura de Mesa OCR
-    accDescr: Rails recibe las solicitudes del navegador y encola trabajos para Sidekiq. Ambos acceden a los datos locales. Sidekiq ejecuta la detección y el OCR.
+    accDescr: Rails recibe las solicitudes del navegador y encola trabajos en SQLite. El worker de Solid Queue ejecuta la detección y el OCR.
     browser["Navegador<br/>PWA y Stimulus"] -->|"HTTP local"| rails["Servidor web<br/>Rails"]
-    rails -->|"Encola trabajos"| queue["Redis o Valkey"]
-    queue <--> worker["Worker<br/>Sidekiq"]
+    rails -->|"Encola trabajos"| queue["Base de la cola<br/>SQLite"]
+    queue <--> worker["Worker<br/>Solid Queue"]
     rails <-->|"Proyectos y descargas"| storage["Datos locales<br/>SQLite y archivos"]
     worker <-->|"PDF, zonas y resultados"| storage
     rails -->|"Vista previa"| poppler["Poppler"]
@@ -116,6 +115,7 @@ Después de `bin/setup`, ejecutá las pruebas y verificá la carga del código.
 ```bash
 bin/rails test
 bin/rails zeitwerk:check
+bin/jobs check
 ```
 
 El [plan del proyecto](PLAN.md) describe la prueba con el Bluebook de Smalltalk-80, incluidas las páginas de referencia y los resultados de detección.

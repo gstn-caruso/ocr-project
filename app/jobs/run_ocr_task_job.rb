@@ -1,15 +1,14 @@
 class RunOcrTaskJob < ApplicationJob
+  def self.enqueue_task(id)
+    OCR::JobQueue.enqueue_once(self, id) { OcrTask.pending_worker_tasks.exists?(id) }
+  end
+
   def perform(id)
     lock = OCR::ProjectFiles.lock("ocr-task-#{id}")
     return unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 
     task = OcrTask.pending.find_by(id: id)
     return unless task
-
-    if task.kind == "apply_examples" || (task.kind == "export" && task.settings.key?("key"))
-      task.update!(status: "cancelled")
-      return
-    end
 
     task.update!(status: "running")
     result = case task.kind

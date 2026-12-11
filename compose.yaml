@@ -8,29 +8,14 @@ x-mesa: &mesa
     HOME: /tmp
     OCR_PORT: ${OCR_PORT:-4567}
     OCR_DATA_DIR: /data
-    OCR_REDIS_SOCKET: /queue/redis.sock
     OCR_OLLAMA_MODEL: ${OCR_OLLAMA_MODEL:-glm-ocr:q8_0}
     OCR_OLLAMA_URL: ${OCR_OLLAMA_URL:-}
     OCR_OLLAMA_API_KEY: ${OCR_OLLAMA_API_KEY:-}
   volumes:
     - ${OCR_DATA_DIR:-./projects}:/data
     - ./models:/app/models
-    - redis-data:/queue:ro
 
 services:
-  redis:
-    image: redis:8.2-alpine
-    network_mode: none
-    command: ["redis-server", "--port", "0", "--unixsocket", "/data/redis.sock", "--unixsocketperm", "777", "--appendonly", "yes"]
-    volumes:
-      - redis-data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "-s", "/data/redis.sock", "ping"]
-      interval: 2s
-      timeout: 2s
-      retries: 15
-    restart: unless-stopped
-
   prepare:
     <<: *mesa
     environment:
@@ -51,10 +36,8 @@ services:
     <<: *mesa
     user: ${OCR_UID:-1000}:${OCR_GID:-1000}
     init: true
-    command: ["bundle", "exec", "sidekiq", "-C", "config/sidekiq.yml"]
+    command: ["bin/jobs", "start"]
     depends_on:
-      redis:
-        condition: service_healthy
       prepare:
         condition: service_completed_successfully
     healthcheck:
@@ -72,8 +55,6 @@ services:
     init: true
     command: ["sh", "-ec", "exec bin/rails server -b 127.0.0.1 -p \"$$OCR_PORT\""]
     depends_on:
-      redis:
-        condition: service_healthy
       prepare:
         condition: service_completed_successfully
       worker:
@@ -85,6 +66,3 @@ services:
       start_period: 15s
       retries: 5
     restart: unless-stopped
-
-volumes:
-  redis-data:

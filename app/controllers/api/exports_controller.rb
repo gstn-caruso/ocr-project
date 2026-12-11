@@ -42,7 +42,7 @@ module Api
       return head :method_not_allowed if request.head?
 
       file = nil
-      task = project.ocr_tasks.find_by!(id: params[:export_id], kind: "export", status: "completed")
+      task = project.ocr_tasks.completed_zip_exports.find(params[:export_id])
       task.with_lock do
         file = task.export_file.open("rb")
         task.discard_export!

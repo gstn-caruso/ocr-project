@@ -1,8 +1,10 @@
 module OCR
   class Detection
-    def self.with_lock
+    def self.with_lock(wait: true)
       lock = ProjectFiles.lock("detection-#{Rails.env}")
-      lock.flock(File::LOCK_EX)
+      mode = wait ? File::LOCK_EX : File::LOCK_EX | File::LOCK_NB
+      return unless lock.flock(mode)
+
       yield
     ensure
       lock&.close

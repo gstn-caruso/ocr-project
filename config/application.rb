@@ -31,7 +31,12 @@ module MesaOcr
     config.active_storage.draw_routes = false
     config.active_storage.variant_processor = :disabled
     config.active_storage.touch_attachment_records = false
-    config.active_job.queue_adapter = :sidekiq
+    config.active_job.queue_adapter = :solid_queue
+    config.solid_queue.connects_to = { database: { writing: :queue } }
+    config.solid_queue.use_skip_locked = false
+    config.solid_queue.process_heartbeat_interval = 5.seconds
+    config.solid_queue.process_alive_threshold = 30.seconds
+    config.solid_queue.shutdown_timeout = 25.seconds
     config.generators.system_tests = nil
   end
 end

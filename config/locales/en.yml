@@ -56,7 +56,6 @@ en:
       recognize: Region OCR
       compare: OCR comparison
       export: Markdown export
-    legacy_apply_examples: Applying examples
     statuses:
       queued: Queued
       running: Running

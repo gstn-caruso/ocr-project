@@ -1,4 +1,9 @@
 class DetectPagesJob < ApplicationJob
+  def self.enqueue_pending(recovering: false)
+    # One claimed execution covers one page. New work can reserve the next pass.
+    OCR::JobQueue.enqueue_once(self, include_claimed: recovering) { Project.running.exists? }
+  end
+
   def perform
     project = nil
     OCR::Detection.with_lock do
@@ -14,7 +19,7 @@ class DetectPagesJob < ApplicationJob
   rescue ActiveRecord::RecordNotFound
     # Deleting a project may remove it while inference is running.
   ensure
-    self.class.perform_later if project && Project.running.exists?
+    self.class.enqueue_pending if project
   end
 
   private
