@@ -32,6 +32,8 @@ export function startEditor(root) {
   const autoApplyOcr = new Set();
   const exportRequests = new Map();
   let exportScopeProject = null;
+  let companionPage = null;
+  let companionRequest = null;
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -114,6 +116,7 @@ export function startEditor(root) {
     state.pageLoadError = null;
     state.loadingPage = false;
     preview.reset();
+    setCompanionPage(null);
     zoom.setEnabled(false);
     ui.editor.hidden = true;
     ui.home.hidden = Boolean(id);
@@ -304,11 +307,12 @@ export function startEditor(root) {
     try {
       const page = await api(`${pageUrl(number, id)}?focus=1`);
       if (navigation !== state.navigation || state.project?.id !== id) return;
+      const previousPage = state.page;
       state.page = page;
       state.selected = null;
       autoApplyOcr.clear();
       state.drawing = false;
-      renderPreview();
+      renderPreview(previousPage);
     } catch (error) {
       if (navigation === state.navigation) state.pageLoadError = { number, message: error.message };
     } finally {
@@ -330,12 +334,16 @@ export function startEditor(root) {
     return state.doublePage ? spreadStart(number) + direction * 2 : number + direction;
   }
 
-  function renderPreview() {
+  function renderPreview(previousPage) {
     const number = state.page.number;
     const first = state.doublePage ? spreadStart(number) : number;
     const numbers = [first];
     if (state.doublePage && first < state.project.total) numbers.push(first + 1);
     const changed = preview.show(numbers, number, (pageNumber) => `${pageUrl(pageNumber)}/image`, state.doublePage);
+    const companionNumber = preview.companionNumber;
+    if (previousPage && previousPage.number === companionNumber) setCompanionPage(previousPage);
+    else if (companionPage?.number !== companionNumber) setCompanionPage(null);
+    refreshCompanionPage();
     updateControls();
     zoom.update();
     if (changed) ui["canvas-scroll"].scrollTo(0, 0);
@@ -360,8 +368,26 @@ export function startEditor(root) {
     if (state.pageLoadError) showPage(state.pageLoadError.number);
   });
 
+  async function refreshCompanionPage() {
+    const number = preview.companionNumber;
+    const navigation = state.navigation;
+    if (!number || (companionRequest?.number === number && companionRequest.navigation === navigation)) return;
+    const request = { number, navigation };
+    companionRequest = request;
+    const isCurrent = () => !signal.aborted && state.navigation === navigation && preview.companionNumber === number;
+    try {
+      const page = await api(pageUrl(number));
+      if (isCurrent()) setCompanionPage(page);
+    } catch (error) {
+      if (isCurrent()) console.error(error);
+    } finally {
+      if (companionRequest === request) companionRequest = null;
+    }
+  }
+
   async function refreshProject(force = false) {
     if (!state.project || state.loadingPage || state.projectTask || state.saving || (state.polling && !force)) return;
+    refreshCompanionPage();
     const id = state.project.id;
     const number = state.page?.number;
     const navigation = state.navigation;
@@ -643,6 +669,24 @@ export function startEditor(root) {
     node.style.height = `${(bottom - top) * 100}%`;
   }
 
+  function zoneBox(zone, index, selected = false) {
+    const box = element("div", "zone");
+    box.dataset.zone = zone.id;
+    box.dataset.kind = zone.kind;
+    box.setAttribute("aria-selected", selected);
+    box.append(element("span", "zone-label", String(index + 1)));
+    if (selected) box.append(element("span", "handle"));
+    setBox(box, zone.box);
+    return box;
+  }
+
+  function setCompanionPage(page) {
+    if (companionPage?.number === page?.number && companionPage?.revision === page?.revision) return;
+    companionPage = page;
+    const zones = page?.zones ?? [];
+    ui["companion-overlay"].replaceChildren(...zones.map((zone, index) => zoneBox(zone, index)));
+  }
+
   function updateZones() {
     const zones = state.page?.zones ?? [];
     if (!zones.some((zone) => zone.id === state.selected)) state.selected = null;
@@ -652,13 +696,7 @@ export function startEditor(root) {
     zones.forEach((zone, index) => {
       const active = state.selected === zone.id;
       const label = `${index + 1}. ${state.options.kinds[zone.kind]}`;
-      const box = element("div", "zone");
-      box.dataset.zone = zone.id;
-      box.dataset.kind = zone.kind;
-      box.setAttribute("aria-selected", active);
-      box.append(element("span", "zone-label", String(index + 1)), element("span", "handle"));
-      setBox(box, zone.box);
-      boxes.push(box);
+      boxes.push(zoneBox(zone, index, active));
 
       const row = element("button");
       row.dataset.zone = zone.id;
